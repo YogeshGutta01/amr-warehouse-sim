@@ -47,7 +47,7 @@ def test_three_roles(minutes=20, seed=1):
     """Step 4: putaway, picker and wrap robots keep pallets flowing, safely."""
     from ops import OpsSimulation
     sim = OpsSimulation(Warehouse("layouts/three-roles.json"), seed=seed)
-    pinned = sim.add_pick_task(n_orders=2, robot="PICK-3", urgent=True)
+    pinned = sim.add_pick_task(n_orders=2, robot="L-3", urgent=True)
     gap, stuck, battery = float("inf"), 0.0, 100.0
     while sim.time < minutes * 60:
         sim.step(0.05)
@@ -64,7 +64,7 @@ def test_three_roles(minutes=20, seed=1):
     assert stuck < 20, "a robot was stuck for 20 s"
     assert battery > 0, "a robot ran its battery flat"
     assert s["stored"] > 0 and s["wrapped"] > 0 and s["shipped"] > 0, "a stage of the flow never ran"
-    assert pinned.robot == "PICK-3" and pinned.done, "pinned task was not done by PICK-3"
+    assert pinned.robot == "L-3" and pinned.done, "pinned task was not done by L-3"
     assert all(v >= 0 for v in sim.stock.values()), "stock went negative"
     assert all(sim.reserved[loc] <= sim.stock[loc] for loc in sim.stock), "promised more than we have"
 
@@ -214,27 +214,27 @@ def test_assign():
         sim.step(0.05)
     full = [c for c, p in sim.buffer.items() if p and c not in sim.claimed]
     empty = sim.empty_locations()
-    a = sim.manual.add("putaway", full[0], empty[-1], "PUT-3")
-    b = sim.manual.add("putaway", full[1], None, "PUT-3")
+    a = sim.manual.add("putaway", full[0], empty[-1], "AP-3")
+    b = sim.manual.add("putaway", full[1], None, "AP-3")
     assert sim.manual.move(b.id, -1)  # b first now
     for bad in (dict(kind="putaway", source=full[0]),  # already taken by task a
-                dict(kind="wrap", source=full[2], robot="PUT-1"),  # not a wrap robot
+                dict(kind="wrap", source=full[2], robot="AP-1"),  # not a wrap robot
                 dict(kind="putaway", source=full[2], dest=full[3])):  # buffer -> full buffer spot
         try:
             sim.manual.add(**bad)
             raise AssertionError(f"should refuse {bad}")
         except ValueError:
             pass
-    c = sim.manual.add("putaway", full[4], None, "PUT-3")
+    c = sim.manual.add("putaway", full[4], None, "AP-3")
     assert sim.manual.cancel(c.id) and full[4] not in sim.claimed
     while sim.time < 600 and not (a.status == b.status == "done"):
         sim.step(0.05)
-    assert a.status == b.status == "done" and a.ran_on == b.ran_on == "PUT-3", (a, b)
+    assert a.status == b.status == "done" and a.ran_on == b.ran_on == "AP-3", (a, b)
     assert b.finished < a.finished, "moved-up task should be done first"
     assert sim.stock[empty[-1]] > 0 and sim.buffer[full[0]] is None
     n = sim.fill_buffer(1.0)
     assert all(sim.buffer.values()) and n > 0
-    print(f"assign: PUT-3 did {sim.place_name(b.source)} -> {sim.place_name(b.dest)}, then "
+    print(f"assign: AP-3 did {sim.place_name(b.source)} -> {sim.place_name(b.dest)}, then "
           f"{sim.place_name(a.source)} -> {sim.place_name(a.dest)}; fill buffer added {n}")
 
 
@@ -261,10 +261,10 @@ def test_palomat():
     while not (sim.empties - sim.claimed):
         sim.step(0.05)
     loc = sorted(sim.empties - sim.claimed)[0]
-    task = sim.manual.add("extract", loc, None, "PUT-2", first=True)
+    task = sim.manual.add("extract", loc, None, "AP-2", first=True)
     while task.status != "done" and sim.time < 60 * 60:
         sim.step(0.05)
-    assert task.status == "done" and task.ran_on == "PUT-2" and loc not in sim.empties, task
+    assert task.status == "done" and task.ran_on == "AP-2" and loc not in sim.empties, task
     assert any(e["loc"] == loc and e["manual"] for e in sim.extracted)
     for loc in sim.empties:  # a location holding an empty pallet is never offered for putaway
         assert loc not in sim.empty_locations()
@@ -272,7 +272,38 @@ def test_palomat():
           f"{sim.count['empties']} emptied pallets returned, palomat now {sim.palomat_stock}")
 
 
+def test_point_map():
+    """Step 9: a generated LM/AP point map; robots must drive only along its paths."""
+    import json, pointmap, tempfile
+    from ops import OpsSimulation
+    data = json.load(open("layouts/two-way.json"))
+    data["points"], data["paths"] = pointmap.generate(data["map"])
+    errors, _, _ = pointmap.check(data["map"], data["points"], data["paths"])
+    assert not errors, errors
+    assert any(p["type"] == "LM" for p in data["points"]) and any(p["type"] == "AP" for p in data["points"])
+    data["operations"]["route_on_points"] = True
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(data, f)
+    sim = OpsSimulation(Warehouse(f.name), seed=1)
+    allowed = sim.wh.allowed
+    last = {r.name: r.cell for r in sim.robots}
+    while sim.time < 600:
+        sim.step(0.1)
+        for r in sim.robots:
+            if r.cell != last[r.name]:
+                assert r.cell in allowed.get(last[r.name], ()), f"{r.name} left the paths: {last[r.name]} -> {r.cell}"
+                last[r.name] = r.cell
+    assert sim.count["stored"] > 0 and len(sim.done_tasks) > 0, sim.count
+    # a one-way path really is one-way
+    a, b = data["points"][0], data["points"][1]
+    one = pointmap.moves([a, b], [{"from": a["id"], "to": b["id"], "two_way": False}])
+    assert tuple(b["cell"]) not in one or tuple(a["cell"]) not in one.get(tuple(b["cell"]), ())
+    print(f"point map: {len(data['points'])} points, {len(data['paths'])} paths; in 10 min robots stored "
+          f"{sim.count['stored']} pallets and finished {len(sim.done_tasks)} pick tasks on the paths")
+
+
 if __name__ == "__main__":
+    test_point_map()
     test_palomat()
     test_assign()
     test_orders()

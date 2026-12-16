@@ -41,6 +41,14 @@ class Warehouse:
                 self.cells_of.setdefault(ch, []).append((r, c))
                 if ch in NO_THROUGH:
                     self.no_through.add((r, c))
+        # Step 9: an optional point map (LM/AP points and paths, see pointmap.py).
+        # With "route_on_points", robots may only drive along its paths.
+        self.points = data.get("points", [])
+        self.paths = data.get("paths", [])
+        self.allowed = None
+        if self.points and self.operations.get("route_on_points"):
+            from pointmap import moves
+            self.allowed = moves(self.points, self.paths)
 
     def in_bounds(self, cell):
         r, c = cell
@@ -52,6 +60,9 @@ class Warehouse:
 
     def neighbors(self, cell):
         """Cells a robot can move to in one step (up, down, left, right)."""
+        if self.allowed is not None:  # Step 9: only along the point map's paths
+            yield from self.allowed.get(tuple(cell), ())
+            return
         r, c = cell
         for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             nxt = (r + dr, c + dc)

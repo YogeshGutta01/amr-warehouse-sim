@@ -91,10 +91,10 @@ class Monitor:
         n, total = full(sim.buffer)
         room = len(sim.empty_locations()) if n else 0
         if total and n >= 0.8 * total:
-            add(WARNING, f"Buffer {n}/{total} full: " + (f"putaway robots are moving them to {room} empty storage locations."
+            add(WARNING, f"Buffer {n}/{total} full: " + (f"AP bots are moving them to {room} empty storage locations."
                                                        if room else "storage has no room."))
         elif n:
-            add(INFO, f"{n} pallets in the buffer: " + (f"putaway robots are moving them to {room} empty storage locations."
+            add(INFO, f"{n} pallets in the buffer: " + (f"AP bots are moving them to {room} empty storage locations."
                                                        if room else "storage is full."))
         if getattr(sim, "palomat", None):  # Step 8
             if sim.palomat_stock == 0:

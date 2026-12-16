@@ -89,6 +89,7 @@ python test_sim.py
 - [Step 6: alerts, layout editor, order management](lessons/step6.md)
 - [Step 7: assigning tasks by hand, the buffer in use](lessons/step7.md)
 - [Step 8: the palomat (empty pallets for pickers)](lessons/step8.md)
+- [Step 9: LM and action points (the robots' road map)](lessons/step9.md)
 
 ## Roadmap
 
@@ -100,5 +101,7 @@ python test_sim.py
 - [x] Step 6: alerts, layout editor, order management
 - [x] Step 7: assign tasks to robots by hand
 - [x] Step 8: palomat (empty pallets for pickers)
-- [ ] Step 9: show a 3D scan of a warehouse
+- [x] Step 9: LM and action points, robots routed on them
+- [ ] Step 10: location numbers, inventory list, live source → destination view
+- [ ] Step 11: show a 3D scan of a warehouse
 - [ ] Later: a four-way shuttle system

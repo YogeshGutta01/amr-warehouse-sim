@@ -95,7 +95,17 @@ def check(data):
     if starts and unreachable:
         errors.append(f"{len(unreachable)} stations, parking spots or storage locations can't be reached "
                       "(marked on the map).")
-    return {"counts": counts, "errors": errors, "warnings": warnings, "unreachable": [list(c) for c in unreachable]}
+    bad_points = []
+    if data.get("points"):  # Step 9: the LM/AP point map
+        import pointmap
+        p_err, p_warn, bad_points = pointmap.check(rows, data["points"], data.get("paths", []))
+        errors += ["Point map: " + e for e in p_err]
+        warnings += ["Point map: " + w for w in p_warn]
+        counts["lm"] = sum(1 for p in data["points"] if p["type"] == "LM")
+        counts["ap"] = sum(1 for p in data["points"] if p["type"] == "AP")
+        counts["paths"] = len(data.get("paths", []))
+    return {"counts": counts, "errors": errors, "warnings": warnings, "unreachable": [list(c) for c in unreachable],
+            "bad_points": bad_points}
 
 
 def save(name, data):
@@ -105,8 +115,13 @@ def save(name, data):
     if result["errors"]:
         return {"ok": False, **result}
     data = {"name": data.get("name") or name, "legend": data.get("legend", {}),
-            "operations": data.get("operations", {}), "map": data["map"]}
-    (LAYOUTS / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n")
+            "operations": data.get("operations", {}), "map": data["map"],
+            **({"points": data["points"], "paths": data.get("paths", [])} if data.get("points") else {})}
+    text = json.dumps({k: v for k, v in data.items() if k not in ("points", "paths")}, indent=2)
+    if "points" in data:  # the point map: one point or path per line keeps the file readable
+        text = text[:-2] + ',\n  "points": [\n' + ",\n".join("    " + json.dumps(p) for p in data["points"]) + \
+            '\n  ],\n  "paths": [\n' + ",\n".join("    " + json.dumps(p) for p in data["paths"]) + "\n  ]\n}"
+    (LAYOUTS / f"{name}.json").write_text(text + "\n")
     return {"ok": True, "file": f"{name}.json", **result}
 
 

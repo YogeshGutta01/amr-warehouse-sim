@@ -5,7 +5,7 @@
 // dashboard; the four staging areas use four more hues. Both sets were checked
 // to stay tellable-apart for colour-blind viewers on the dark background.
 (() => {  // wrapped so nothing here clashes with names in the main dashboard script
-const ROLE_SERIES = [["putaway", "Putaway", "#338ced"], ["picker", "Picker", "#00a888"], ["wrap", "Wrap", "#e76624"]];
+const ROLE_SERIES = [["putaway", "AP bots", "#338ced"], ["picker", "L bots", "#00a888"], ["wrap", "H bots", "#e76624"]];
 const AREA_SERIES = [["inbound", "Inbound locations", "#d28e05"], ["buffer", "Buffer", "#e24d8b"],
                      ["prewrap", "Pre-wrap STP", "#0aac23"], ["postwrap", "Post-wrap STP", "#9887ef"]];
 const CHARTS = [

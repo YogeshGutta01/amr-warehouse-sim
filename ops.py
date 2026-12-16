@@ -1,10 +1,10 @@
 """Step 4: a real warehouse flow with three kinds of robot.
 
-    INBOUND DOCK (I) --putaway robot--> STORAGE (rack faces)
+    INBOUND DOCK (I) --AP bot--> STORAGE (rack faces)
                      \--storage full--> BUFFER (B) --when a location frees up--> STORAGE
-    STORAGE --picker robot, many stops--> PRE-WRAP STP (W)
-    PRE-WRAP STP --wrap robot--> WRAPPER INFEED (X) ==wrapper== OUTFEED (Y)
-    OUTFEED --wrap robot--> POST-WRAP STP (Z) --> shipped on a truck
+    STORAGE --L bot, many stops--> PRE-WRAP STP (W)
+    PRE-WRAP STP --H bot--> WRAPPER INFEED (X) ==wrapper== OUTFEED (Y)
+    OUTFEED --H bot--> POST-WRAP STP (Z) --> shipped on a truck
 
 Each robot has a ROLE and only takes jobs for that role:
   putaway  (parks on 'u')  moves whole pallets from an inbound dock to an empty storage location
@@ -46,16 +46,16 @@ OPS_DEFAULTS = {
     "palomat_start": 20,  # empty pallets in it at the start
     "empty_stack": 15,  # empty pallets per drop location
     "palomat_load_s": 20,  # time to load one stack from a drop location into the palomat
-    "max_empty_jobs": 3,  # putaway robots fetching empty pallets at the same time, at most
+    "max_empty_jobs": 3,  # AP bots fetching empty pallets at the same time, at most
     "empties_per_truck": 5,  # new empty pallets each inbound truck also brings, stacked on the drops
     "cases_per_pallet": 40,
     "opportunity_charge_below": 50,  # an idle robot with nothing to do tops up below this %
 }
 
 ROLES = {  # role: (parking character, name prefix, colours)
-    "putaway": ("u", "PUT", [(52, 120, 246), (96, 158, 255), (30, 86, 190)]),
-    "picker": ("k", "PICK", [(0, 168, 136), (70, 205, 180), (0, 125, 100), (120, 225, 200)]),  # aqua
-    "wrap": ("r", "WRAP", [(240, 140, 40), (255, 185, 90), (200, 100, 20)]),
+    "putaway": ("u", "AP", [(52, 120, 246), (96, 158, 255), (30, 86, 190)]),
+    "picker": ("k", "L", [(0, 168, 136), (70, 205, 180), (0, 125, 100), (120, 225, 200)]),  # aqua
+    "wrap": ("r", "H", [(240, 140, 40), (255, 185, 90), (200, 100, 20)]),
 }
 
 
@@ -98,8 +98,8 @@ class Job:
 @dataclass
 class Wrapper:
     """One stretch-wrapper machine (Step 9: a warehouse can have several).
-    A wrap robot puts a pallet on its infeed (X); it is wrapped, then waits on the
-    outfeed (Y) until a wrap robot takes it to a post-wrap STP."""
+    A H bot puts a pallet on its infeed (X); it is wrapped, then waits on the
+    outfeed (Y) until a H bot takes it to a post-wrap STP."""
     name: str
     infeed_cell: tuple
     outfeed_cell: tuple
@@ -255,7 +255,7 @@ class OpsSimulation(Simulation):
 
     def fill_buffer(self, share=1.0):
         """Put inbound pallets on free buffer spots (as if storage was full when they came in).
-        Returns how many pallets were added. Putaway robots move them on to storage
+        Returns how many pallets were added. AP bots (Any Pallet) move them on to storage
         as soon as storage locations are empty, oldest pallet first."""
         free = [c for c, p in self.buffer.items() if p is None and c not in self.claimed]
         n = round(len(self.buffer) * share) - (len(self.buffer) - len(free))
@@ -265,7 +265,7 @@ class OpsSimulation(Simulation):
 
     def truck_arrives(self, pallets=None):
         """A truck backs up to the docks: its pallets are unloaded onto the docks
-        as fast as putaway robots clear them."""
+        as fast as AP bots clear them."""
         n = pallets or self.cfg.get("pallets_per_truck", 10)
         self.inbound_waiting += n
         # Step 8: the truck also brings some new empty pallets for the palomat
@@ -414,7 +414,7 @@ class OpsSimulation(Simulation):
                 if n == 0 and self.reserved[loc] == 0 and loc not in self.claimed and loc not in self.empties]
 
     def assign_putaway(self):
-        """Putaway robots have three kinds of job:
+        """AP bots (Any Pallet) have three kinds of job:
           1. buffer -> storage: a pallet waiting in the buffer gets the next free location (oldest first)
           2. dock -> storage:   the normal case
           3. dock -> buffer:    storage is full, so park the pallet in the buffer for now,
@@ -483,7 +483,7 @@ class OpsSimulation(Simulation):
                 last]))
 
     def assign_empties(self):
-        """Extraction tasks: a putaway robot takes an empty pallet out of storage."""
+        """Extraction tasks: a AP bot takes an empty pallet out of storage."""
         if not self.drops:
             return
         busy = sum(1 for r in self.robots if r.job and r.job.kind == "empty")
@@ -651,7 +651,7 @@ class OpsSimulation(Simulation):
         # 2nd: feed the wrappers from the pre-wrap STPs. Up to two feeders per wrapper:
         # the second lifts its pallet and waits until the infeed is free, so the
         # wrapper doesn't stand idle while a robot drives over.
-        # Always leave one wrap robot free to clear outfeeds, or a wrapper could
+        # Always leave one H bot free to clear outfeeds, or a wrapper could
         # end up waiting on robots that are waiting on the wrapper (a deadlock).
         n_wrap = sum(1 for r in self.robots if r.role == "wrap")
         feeding = {id(w): 0 for w in self.wrappers}

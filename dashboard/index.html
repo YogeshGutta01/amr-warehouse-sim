@@ -218,7 +218,8 @@
     <div class="mapHead"><h2>Live map</h2>
       <label>Overlay <select id="heatSel">
         <option value="">None</option><option value="visits">Traffic heatmap (time robots spent)</option>
-        <option value="waiting">Congestion heatmap (time robots waited)</option></select></label>
+        <option value="waiting">Congestion heatmap (time robots waited)</option>
+        <option value="points">LM &amp; action points, and their paths</option></select></label>
       <span class="heatKey" id="heatKey" hidden>few <i></i> many seconds</span></div>
     <canvas id="map"></canvas>
     <div class="legend" id="legend"></div>
@@ -228,18 +229,18 @@
     <div class="card form" id="assignCard">
       <h2>Assign a task</h2>
       <div class="tabs" id="asTabs">
-        <button data-tab="pick" class="on">Pick</button><button data-tab="putaway">Putaway</button><button data-tab="wrap">Wrap</button>
+        <button data-tab="pick" class="on">Pick (L)</button><button data-tab="putaway">Putaway (AP)</button><button data-tab="wrap">Wrap (H)</button>
       </div>
       <div data-pane="putaway" hidden>
         <div class="hintline">Move one pallet with a robot you choose. Tip: press 📍 and then click a place on the map.</div>
-        <label>Putaway robot</label><select id="asPutRobot"></select>
+        <label>AP bot</label><select id="asPutRobot"></select>
         <label>Take the pallet from (inbound location or buffer spot)</label>
         <div class="pickrow"><select id="asPutFrom"></select><button class="small" data-pickmap="asPutFrom" title="Click a place on the map">📍</button></div>
         <label>Put it on</label>
         <div class="pickrow"><select id="asPutTo"></select><button class="small" data-pickmap="asPutTo" title="Click a storage location or buffer spot on the map">📍</button></div>
       </div>
       <div data-pane="wrap" hidden>
-        <label>Wrap robot</label><select id="asWrapRobot"></select>
+        <label>H bot</label><select id="asWrapRobot"></select>
         <label>Job</label>
         <select id="asWrapKind"><option value="wrap">Take a pallet from a pre-wrap STP to the wrapper</option>
           <option value="unwrap">Unload the wrapper onto a post-wrap STP</option></select>
@@ -259,7 +260,7 @@
         <option value="">Random (2 to 4)</option>
         <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option>
       </select>
-      <label>Picker robot</label>
+      <label>L bot</label>
       <select id="robotSel"></select>
       <div class="row2">
         <label class="switch" style="margin:0"><input type="checkbox" id="urgentChk"> Urgent</label>
@@ -288,7 +289,7 @@
   <div class="card full" id="emptiesCard" hidden>
     <div class="ordHead"><h2>Empty pallets in storage</h2>
       <span class="note" style="color:var(--muted);font-size:12px" id="emCount"></span></div>
-    <div class="hintline">When a pick takes the last case from a location, its empty pallet stays there until a putaway robot extracts it to an empty-pallet drop. The location can't be refilled until then.</div>
+    <div class="hintline">When a pick takes the last case from a location, its empty pallet stays there until a AP bot extracts it to an empty-pallet drop. The location can't be refilled until then.</div>
     <div id="emMsg" style="font-size:12px;min-height:18px;margin:6px 0"></div>
     <table>
       <thead><tr><th>Location</th><th style="text-align:right">Empty for</th><th>Extraction task</th><th>Robot</th><th></th></tr></thead>
@@ -343,9 +344,9 @@
 const $ = id => document.getElementById(id);
 let layout = null, state = null;
 const ROLE_INFO = {
-  putaway: ["Putaway robots", "Move whole pallets from an inbound dock to an empty storage location, or to the buffer when storage is full."],
-  picker:  ["Picker robots", "Visit every storage location on a pick task, then drop the pallet on a pre-wrap STP."],
-  wrap:    ["Wrap robots", "Pre-wrap STP → wrapper infeed, then wrapper outfeed → post-wrap STP."],
+  putaway: ["AP bots (Any Pallet)", "Move whole pallets from an inbound dock to an empty storage location, or to the buffer when storage is full."],
+  picker:  ["L bots (pickers)", "Visit every storage location on a pick task, then drop the pallet on a pre-wrap STP."],
+  wrap:    ["H bots (wrap)", "Pre-wrap STP → wrapper infeed, then wrapper outfeed → post-wrap STP."],
 };
 
 async function api(path, body) {
@@ -447,6 +448,7 @@ function draw() {
     ctx.strokeStyle = "#5fb4ff"; ctx.lineWidth = 1.5; ctx.strokeRect(c[1] * cell + 1, c[0] * cell + 1, cell - 3, cell - 3);
     pallet(c, p, .74);
   }
+  if ($("heatSel").value === "points") drawPointMap();
   if (heat) {  // heatmap overlay: one hue, more opaque = more seconds
     const max = Math.max(1, ...heat.map(h => h[2]));
     for (const [r, c, n] of heat) {
@@ -571,10 +573,29 @@ $("alertList").addEventListener("click", e => {
   focusCell = row.dataset.cell.split(",").map(Number); focusUntil = performance.now() + 4000;
   $("map").scrollIntoView({ behavior: "smooth", block: "center" });
 });
+// Step 9: the LM / action point map, if the layout has one
+function drawPointMap() {
+  const pts = layout.points || [], ids = Object.fromEntries(pts.map(p => [p.id, p]));
+  const ctr = c => [(c[1] + .5) * cell, (c[0] + .5) * cell];
+  ctx.save(); ctx.lineWidth = 1.2;
+  for (const p of layout.paths || []) {
+    const a = ids[p.from], b = ids[p.to]; if (!a || !b) continue;
+    const [x1, y1] = ctr(a.cell), [x2, y2] = ctr(b.cell), [cx, cy] = p.curve ? ctr(p.curve) : [(x1 + x2) / 2, (y1 + y2) / 2];
+    ctx.strokeStyle = p.two_way ? "rgba(143,163,184,.8)" : "rgba(63,193,201,.85)";
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+  }
+  for (const p of pts) {
+    const [x, y] = ctr(p.cell), s = Math.max(2, cell * .18);
+    ctx.fillStyle = p.type === "LM" ? "#5fb4ff" : "#f2b632";
+    if (p.type === "LM") { ctx.beginPath(); ctx.arc(x, y, s, 0, 7); ctx.fill(); } else ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+  }
+  if (!pts.length) { ctx.fillStyle = "#e6edf3"; ctx.font = "13px sans-serif"; ctx.fillText("This layout has no point map yet: draw one in the Layout editor.", canvas.width / devicePixelRatio / 2, 20); }
+  ctx.restore();
+}
 async function pollHeat() {
   const mode = $("heatSel").value;
-  $("heatKey").hidden = !mode;
-  if (!mode) { heat = null; return; }
+  $("heatKey").hidden = !mode || mode === "points";
+  if (!mode || mode === "points") { heat = null; return; }
   try { heat = (await (await fetch("/api/heatmap")).json())[mode]; } catch {}
 }
 $("heatSel").onchange = pollHeat;

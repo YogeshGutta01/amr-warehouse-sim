@@ -1,12 +1,12 @@
 """Assigning tasks to robots by hand (Step 7).
 
 The fleet manager normally hands out every job itself. Sometimes a person wants
-to decide: "PUT-3, take the pallet on inbound location IN-12 to buffer spot B-40",
-or "WRAP-2, wrap the pallet on STP W-5 next".
+to decide: "AP-3, take the pallet on inbound location IN-12 to buffer spot B-40",
+or "H-2, wrap the pallet on STP W-5 next".
 
 A hand-assigned task waits in a queue until its robot is free. Each robot has its
 own queue (tasks given to that robot, in order), and there is a shared queue for
-tasks given to "any free putaway robot", etc. Hand-assigned tasks always go before
+tasks given to "any free AP bot", etc. Hand-assigned tasks always go before
 the automatic ones, and a robot with tasks in its queue gets no automatic work.
 
 Kinds of task:
@@ -160,7 +160,7 @@ class ManualQueue:
                 taken = self.reserved_robots() | busy
                 cands = [r for r in sim.robots if r.role == role and sim.available(r) and r.name not in taken]
             if not cands:
-                task.note = f"waiting for {task.robot or 'a free ' + role + ' robot'}"
+                task.note = f"waiting for {task.robot or 'a free ' + {'putaway': 'AP', 'picker': 'L', 'wrap': 'H'}[role] + ' bot'}"
                 continue
             if task.dest is None and task.kind == "putaway":
                 task.dest = self.choose_dest(task.source)

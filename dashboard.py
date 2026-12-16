@@ -28,6 +28,7 @@ from pathlib import Path
 from layout import Warehouse
 from alerts import Monitor
 import layout_tools
+import pointmap
 from ops import ROLES, OpsSimulation
 
 HOST, PORT = "127.0.0.1", 8000
@@ -215,8 +216,8 @@ class Fleet:
         manual = {t.source: t for t in sim.manual.tasks if t.kind == "extract" and t.status == "waiting"}
         for loc in sorted(sim.empties | set(sim.extractions), key=lambda c: sim.empty_since.get(c, 0)):
             ex, m = sim.extractions.get(loc), manual.get(loc)
-            status = ex["status"] if ex else ("assigned, waiting for " + (m.robot or "a free putaway robot")) if m \
-                else "waiting for a free putaway robot"
+            status = ex["status"] if ex else ("assigned, waiting for " + (m.robot or "a free AP bot")) if m \
+                else "waiting for a free AP bot"
             out.append({"loc": sim.place_name(loc), "cell": list(loc), "age": round(sim.time - sim.empty_since.get(loc, sim.time)),
                         "status": status, "robot": ex["robot"] if ex else (m.robot if m else None),
                         "drop": sim.place_name(ex["drop"]) if ex else None, "manual": bool(m or (ex and ex["manual"])),
@@ -232,6 +233,8 @@ class Fleet:
                 "roles": {role: {"color": rgb(colors[0]), "prefix": prefix}
                           for role, (_, prefix, colors) in ROLES.items()},
                 "pickers": [r.name for r in self.sim.robots if r.role == "picker"],
+                "points": self.sim.wh.points, "paths": self.sim.wh.paths,  # Step 9: LM/AP point map
+                "route_on_points": self.sim.wh.allowed is not None,
                 "names": {f"{c[0]},{c[1]}": n for c, n in self.sim.names.items()},
                 "settings": self.sim.cfg}
 
@@ -241,7 +244,7 @@ class Fleet:
         robot = body.get("robot") or None
         n = body.get("orders")
         if robot and robot not in {r.name for r in sim.robots if r.role == "picker"}:
-            return 400, {"error": f"{robot} is not a picker robot"}
+            return 400, {"error": f"{robot} is not a L bot"}
         if n is not None and not (1 <= int(n) <= 10):
             return 400, {"error": "orders must be between 1 and 10"}
         with self.lock:
@@ -281,7 +284,7 @@ class Fleet:
     def order_assign(self, body):
         robot = body.get("robot") or None
         if robot and robot not in {r.name for r in self.sim.robots if r.role == "picker"}:
-            return 400, {"error": f"{robot} is not a picker robot"}
+            return 400, {"error": f"{robot} is not a L bot"}
         with self.lock:
             try:
                 task = self.sim.book.assign(body.get("id"), robot)
@@ -327,7 +330,7 @@ class Fleet:
     def assign_pick(self, body):
         robot = body.get("robot") or None
         if robot and robot not in {r.name for r in self.sim.robots if r.role == "picker"}:
-            return 400, {"error": f"{robot} is not a picker robot"}
+            return 400, {"error": f"{robot} is not a L bot"}
         with self.lock:
             try:
                 self.sim.assign_pick_task(int(body["id"]), robot)
@@ -445,6 +448,8 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/compare": lambda b: (200, layout_tools.compare(b.get("files", []),
                                                                      min(60, int(b.get("minutes", 20))))),
                   "/api/load": self.fleet.load_layout,
+                  "/api/points/generate": lambda b: (200, dict(zip(("points", "paths"),
+                                                                    pointmap.generate(b["map"])))),
                   "/api/orders/import": self.fleet.import_orders,
                   "/api/orders/priority": self.fleet.order_priority,
                   "/api/orders/cancel": self.fleet.order_cancel,

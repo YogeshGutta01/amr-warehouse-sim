@@ -27,11 +27,11 @@
       const act = el("td");
       if (e.can_assign) {
         const sel = el("select", "small");
-        for (const [v, t] of [["", "any free putaway robot"], ...putaways.map(n => [n, n])]) { const o = el("option", null, t); o.value = v; sel.append(o); }
+        for (const [v, t] of [["", "any free AP bot"], ...putaways.map(n => [n, n])]) { const o = el("option", null, t); o.value = v; sel.append(o); }
         const b = el("button", "small", "Extract now");
         b.onclick = () => fetch("/api/assign", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ kind: "extract", source: e.loc, robot: sel.value, first: true }) })
-          .then(r => r.json().then(d => r.ok ? say(`Extraction of ${e.loc} given to ${sel.value || "the next free putaway robot"}`) : say(d.error, true)));
+          .then(r => r.json().then(d => r.ok ? say(`Extraction of ${e.loc} given to ${sel.value || "the next free AP bot"}`) : say(d.error, true)));
         act.append(sel, " ", b);
       }
       tr.append(loc, el("td", "n", ago(e.age)), st, el("td", null, e.robot || "–"), act);

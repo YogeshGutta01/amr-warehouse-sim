@@ -146,6 +146,7 @@ function draw() {
       ctx.fillText(LABEL[ch], c * cell + cell / 2, r * cell + cell / 2 + 1);
     }
   }));
+  if (window.drawPoints) window.drawPoints(ctx);
   for (const [r, c] of problems) {  // cells robots can't reach
     ctx.strokeStyle = "#dc3c3d"; ctx.lineWidth = 2; ctx.strokeRect(c * cell + 1, r * cell + 1, cell - 3, cell - 3);
   }
@@ -177,6 +178,7 @@ function movedGrid(dr, dc, copy = false) {
 }
 
 cv.addEventListener("pointerdown", e => {
+  if (window.pointMode) return;  // the LM/AP point tools handle the mouse (editor-points.js)
   const rc = at(e); if (!inside(rc)) return;
   cv.setPointerCapture(e.pointerId);
   if (tool === "select") {
@@ -187,7 +189,7 @@ cv.addEventListener("pointerdown", e => {
   updateSelButtons(); draw();
 });
 cv.addEventListener("pointermove", e => {
-  if (!drag) return;
+  if (!drag || window.pointMode) return;
   const rc = at(e);
   if (drag.kind === "rect") drag.b = rc;
   else if (drag.kind === "move") { drag.dr = rc[0] - drag.from[0]; drag.dc = rc[1] - drag.from[1]; }
@@ -202,7 +204,7 @@ cv.addEventListener("pointermove", e => {
   draw();
 });
 cv.addEventListener("pointerup", () => {
-  if (!drag) return;
+  if (!drag || window.pointMode) return;
   if (drag.kind === "rect") {
     const box = norm(drag.a, drag.b);
     if (drag.select) sel = box;
@@ -238,17 +240,19 @@ function updateCounts() {
   }));
   const rows = [["Size", `${grid[0].length} × ${grid.length} cells`], ["Storage locations", storage], ["Buffer spots", n("B")],
     ["Inbound locations", n("I")], ["Dock doors", n("D")], ["Pre-wrap STPs", n("W")], ["Post-wrap STPs", n("Z")],
-    ["Putaway robots", n("u")], ["Picker robots", n("k")], ["Wrap robots", n("r")], ["Chargers", n("C")]];
+    ["AP bots (Any Pallet)", n("u")], ["L bots (pickers)", n("k")], ["H bots (wrap)", n("r")], ["Chargers", n("C")]];
   $("counts").replaceChildren(...rows.map(([k, v]) => { const tr = document.createElement("tr");
     const a = document.createElement("td"), b = document.createElement("td"); a.textContent = k; b.textContent = v; b.className = "n";
     tr.append(a, b); return tr; }));
 }
 let checkTimer = null;
 function scheduleCheck() { clearTimeout(checkTimer); checkTimer = setTimeout(runCheck, 500); }
-const layoutJSON = () => ({ ...meta, name: $("nameIn").value || "My layout", map: grid.map(r => r.join("")) });
+const layoutJSON = () => ({ ...meta, name: $("nameIn").value || "My layout", map: grid.map(r => r.join("")),
+  ...(window.pointMapJSON ? window.pointMapJSON() : {}) });
 async function runCheck() {
   const res = await post("/api/check", layoutJSON());
   problems = res.unreachable || [];
+  window.badPoints = new Set(res.bad_points || []);
   const box = $("checks"); box.replaceChildren();
   const msg = (cls, label, text) => { const d = document.createElement("div"); d.className = "msg " + cls;
     const b = document.createElement("b"); b.textContent = label; d.append(b, text); box.append(d); };
@@ -275,6 +279,7 @@ async function refreshFiles(selectFile) {
 async function open(file) {
   const data = await (await fetch("/api/layoutfile?file=" + encodeURIComponent(file))).json();
   meta = { legend: data.legend || {}, operations: data.operations || {} };
+  if (window.loadPointMap) window.loadPointMap(data);
   grid = data.map.map(r => [...r]); undo = []; sel = null;
   $("nameIn").value = data.name; $("fileIn").value = file.replace(/\.json$/, "") + "-edit";
   size(); changed(); updateSelButtons();
@@ -285,7 +290,7 @@ $("newBtn").onclick = () => {
   const w = +prompt("Width in cells", 40), h = +prompt("Height in cells", 25);
   if (!(w > 4 && h > 4 && w <= 150 && h <= 150)) return;
   grid = Array.from({ length: h }, () => Array(w).fill(".")); undo = []; sel = null;
-  meta = { legend: {}, operations: {} }; $("nameIn").value = "New layout"; $("fileIn").value = "new-layout";
+  meta = { legend: {}, operations: {} }; if (window.loadPointMap) window.loadPointMap({}); $("nameIn").value = "New layout"; $("fileIn").value = "new-layout";
   size(); changed();
 };
 $("saveBtn").onclick = async () => {
@@ -327,5 +332,6 @@ $("cmpBtn").onclick = async () => {
   await refreshFiles(cur.file); await open(cur.file);
 })();
 </script>
+<script src="editor-points.js"></script>
 </body>
 </html>

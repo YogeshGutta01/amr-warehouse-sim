@@ -36,7 +36,7 @@
     sel.replaceChildren(...options.map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; }), ...extra);
     if ([...sel.options].some(o => o.value === old)) sel.value = old;
   }
-  const robots = role => [["", `Any free ${role} robot`], ...state.robots.filter(r => r.role === role).map(r => [r.name, r.name])];
+  const robots = role => [["", `Any free ${({ putaway: "AP", picker: "L", wrap: "H" })[role]} bot`], ...state.robots.filter(r => r.role === role).map(r => [r.name, r.name])];
   // places a robot is already heading to are left out of the lists
   const taken = () => new Set(state.claimed || []);
   const full = places => { const t = taken(); return places.filter(([c, p]) => p && !t.has(nameOf(c))).map(([c]) => [nameOf(c), nameOf(c)]); };
