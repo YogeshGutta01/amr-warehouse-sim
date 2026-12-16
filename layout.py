@@ -11,6 +11,13 @@ BLOCKED = {"#", "="}  # racks, and the wrapper machine (Step 4)
 # but never through one (a pallet or a parked robot may be standing there).
 NO_THROUGH = set("PCSIBWXYZukr")
 
+# Step 5: two-way aisles. An arrow cell is a one-way lane: > east, < west,
+# v south, ^ north. '+' is a junction (any direction), '.' is open floor.
+ARROWS = {">": (0, 1), "<": (0, -1), "v": (1, 0), "^": (-1, 0)}
+AISLE = set(".+") | set(ARROWS)
+LANE_CHANGE_COST = 0.5  # stepping sideways out of / into a lane
+WRONG_WAY_COST = 1.0  # driving against a lane (x2 per step): only worth it to pass a stopped robot
+
 
 class Warehouse:
     def __init__(self, path):
@@ -51,13 +58,30 @@ class Warehouse:
             if self.in_bounds(nxt) and self.is_free(nxt):
                 yield nxt
 
+    def move_cost(self, a, b):
+        """Cost of one step from cell a to cell b (Step 5).
+        1 for a normal step, more for changing lane or going the wrong way."""
+        d = (b[0] - a[0], b[1] - a[1])
+        if d == (0, 0):
+            return 1.0  # waiting a tick
+        cost = 1.0
+        for r, c in (a, b):
+            lane = ARROWS.get(self.grid[r][c])
+            if lane is None:
+                continue
+            if d == (-lane[0], -lane[1]):
+                cost += WRONG_WAY_COST
+            elif d != lane:
+                cost += LANE_CHANGE_COST
+        return cost
+
     @property
     def rack_faces(self):
         """Aisle cells right next to a rack: where a robot stops to pick an item."""
         faces = []
         for r in range(self.rows):
             for c in range(self.cols):
-                if self.grid[r][c] != ".":
+                if self.grid[r][c] not in AISLE:
                     continue
                 for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                     nb = (r + dr, c + dc)

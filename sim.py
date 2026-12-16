@@ -158,7 +158,7 @@ class Simulation:
         """Space-time planning counts time in ticks: one tick = time to drive one cell."""
         return int(self.time * self.robots[0].speed + 1e-9)
 
-    def send(self, robot, goal, extra_avoid=()):
+    def send(self, robot, goal, extra_avoid=(), hold=HOLD_TICKS):
         """Give a robot a route to goal. Returns False if there is none.
 
         reactive (Step 2): plan as if alone; traffic.py makes it wait if blocked.
@@ -176,7 +176,7 @@ class Simulation:
         if path is None:  # nothing fits in time: fall back to a plain route
             self.table.clear(robot)
             return robot.go_to(self.wh, goal, avoid=extra_avoid)
-        self.table.reserve(robot, path, start_tick, hold=HOLD_TICKS)
+        self.table.reserve(robot, path, start_tick, hold=hold)
         robot.path = path[1:]
         robot.waited = 0.0
         robot.hold = 0.0

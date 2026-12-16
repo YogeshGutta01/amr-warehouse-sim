@@ -36,7 +36,7 @@ def astar(warehouse, start, goal, avoid=()):
         for nxt in warehouse.neighbors(cell):
             if (nxt in avoid or nxt in warehouse.no_through) and nxt != goal:
                 continue
-            new_g = g + 1
+            new_g = g + warehouse.move_cost(cell, nxt)  # 1 per step (Step 5: lanes cost more)
             if new_g < best_g.get(nxt, float("inf")):
                 best_g[nxt] = new_g
                 came_from[nxt] = cell

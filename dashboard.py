@@ -31,7 +31,7 @@ from ops import ROLES, OpsSimulation
 HOST, PORT = "127.0.0.1", 8000
 DT = 0.05  # simulation step, seconds
 STATIC = Path(__file__).parent / "dashboard"
-DEFAULT_LAYOUT = "layouts/three-roles.json"
+DEFAULT_LAYOUT = "layouts/two-way.json"  # Step 5 (Step 4 used layouts/three-roles.json)
 
 
 def rgb(c):
@@ -99,7 +99,8 @@ class Fleet:
         with self.lock:
             robots = [{
                 "name": r.name, "role": r.role, "color": rgb(r.color),
-                "x": round(r.x, 3), "y": round(r.y, 3), "state": r.state, "label": r.label,
+                "x": round(r.pose[0], 3), "y": round(r.pose[1], 3),  # pose: curved at corners
+                "state": r.state, "label": r.label,
                 "battery": round(r.battery, 1), "paused": r.paused, "busy": r.job is not None,
                 "carrying": pallet_json(r.carrying),
                 "path": ([list(r.next)] if r.next else []) + [list(c) for c in r.path],

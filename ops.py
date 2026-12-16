@@ -351,7 +351,8 @@ class OpsSimulation(Simulation):
                     self.reserved[loc] -= cases
                     r.carrying.cases += cases
                     task.picked += 1
-                stops.append(Stop(loc, f"to pick {i}/{n}", f"picking {i}/{n}", self.cfg["pick_seconds"], pick))
+                stops.append(Stop(loc, f"to pick {i}/{n}", f"waiting for operator ({i}/{n})",
+                                  self.cfg["pick_seconds"], pick))
 
             def drop(r, task=task, stp=stp):
                 self.prewrap[stp] = r.carrying
@@ -415,7 +416,8 @@ class OpsSimulation(Simulation):
     def go_to_stop(self, robot):
         stop = robot.job.stop
         robot.state, robot.label = "job_go", stop.going
-        self.send(robot, stop.cell)
+        # book the stop cell for the whole time we'll be working there
+        self.send(robot, stop.cell, hold=int(stop.seconds * robot.speed) + 2)
 
     def update_task(self, robot, dt):
         if robot.job is None:  # idle, going to charge, charging: same as Step 2

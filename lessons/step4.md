@@ -82,5 +82,5 @@ The cell reservations from Step 2 are still there underneath as a safety net: if
 3. In the dashboard, pause both wrap robots. What fills up first?
 4. Change `assign_putaway` to choose the empty location **closest to the pickers' busiest area** instead of closest to the dock. (Real warehouses keep fast-selling products near outbound. This is called slotting.)
 
-## Next
-A layout editor to design your own warehouse in the browser, or a four-way shuttle system with lifts.
+## Next: Step 5
+Two-way aisles, curves and overtaking. From Step 5 on, `dashboard.py` runs `layouts/two-way.json`; to run this layout again, use `python dashboard.py layouts/three-roles.json`.

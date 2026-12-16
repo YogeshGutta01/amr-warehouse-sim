@@ -70,25 +70,30 @@ def plan(warehouse, table, robot, start, goal, start_tick, avoid=(), horizon=200
     (a repeated cell means "wait"), or None if nothing fits in `horizon` ticks."""
     open_heap = [(manhattan(start, goal), 0, start, start_tick)]
     came_from = {(start, start_tick): None}
+    best = {(start, start_tick): 0}  # cheapest cost found so far to each (cell, tick)
     while open_heap:
         f, g, cell, tick = heapq.heappop(open_heap)
+        if g > best[(cell, tick)]:
+            continue  # a cheaper way here was already found
         if cell == goal:
             path, state = [], (cell, tick)
             while state is not None:
                 path.append(state[0])
                 state = came_from[state]
             return path[::-1]
-        if g >= horizon:
+        if tick - start_tick >= horizon:
             continue
         nt = tick + 1
         for nxt in (*warehouse.neighbors(cell), cell):  # move, or wait in place
-            if (nxt, nt) in came_from:
-                continue
             if (nxt in avoid or nxt in warehouse.no_through) and nxt != goal and nxt != cell:
                 continue
             if not table.is_free(robot, nxt, nt) or not table.swap_free(robot, cell, nxt, nt):
                 continue
+            # cost: 1 per tick, plus extra for lane changes and wrong-way driving (Step 5)
+            new_g = g + warehouse.move_cost(cell, nxt)
+            if new_g >= best.get((nxt, nt), float("inf")):
+                continue
+            best[(nxt, nt)] = new_g
             came_from[(nxt, nt)] = (cell, tick)
-            # small tie-break: prefer moving over waiting when f is equal
-            heapq.heappush(open_heap, (g + 1 + manhattan(nxt, goal), g + 1, nxt, nt))
+            heapq.heappush(open_heap, (new_g + manhattan(nxt, goal), new_g, nxt, nt))
     return None

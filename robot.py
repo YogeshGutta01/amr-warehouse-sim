@@ -16,6 +16,27 @@ BATTERY_PER_CELL = 0.5  # % of battery used to drive one cell
 BATTERY_IDLE_PER_S = 0.05  # % used per second just by being switched on
 
 
+def mid(p, q):
+    return ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+
+
+def turns(p, a, b):
+    """True if going p -> a -> b changes direction by 90 degrees."""
+    if p is None or b is None or len({p, a, b}) < 3:
+        return False
+    d1, d2 = (a[0] - p[0], a[1] - p[1]), (b[0] - a[0], b[1] - a[1])
+    return d1 != d2 and d1 != (-d2[0], -d2[1])
+
+
+def bezier(p0, p1, p2, u):
+    """Point u (0..1) along a quadratic Bezier curve. Points are (row, col);
+    returns (x, y) = (col, row) like the robot's position."""
+    k0, k1, k2 = (1 - u) ** 2, 2 * u * (1 - u), u ** 2
+    row = k0 * p0[0] + k1 * p1[0] + k2 * p2[0]
+    col = k0 * p0[1] + k1 * p1[1] + k2 * p2[1]
+    return col, row
+
+
 class Robot:
     def __init__(self, name, cell, color=(40, 80, 200), speed=2.0):
         self.name = name
@@ -37,6 +58,7 @@ class Robot:
         self.paused = False  # set by the manager from the dashboard
         self.hold = 0.0  # time spent so far on a planned wait
         self.total_wait = 0.0  # seconds blocked by other robots, ever (for stats)
+        self.came_from = None  # the cell before `at` (Step 5: used to draw curves)
 
     @property
     def cell(self):
@@ -62,6 +84,26 @@ class Robot:
         self.path = path[1:]  # drop the cell we are on / entering
         self.waited = 0.0
         return True
+
+    @property
+    def pose(self):
+        """Where to DRAW the robot (Step 5): like (x, y), but corners are rounded.
+
+        The robot still moves cell to cell (that's what reservations need), but
+        when the path turns, we draw it on a curve that starts half a cell
+        before the corner and ends half a cell after it: a quadratic Bezier
+        curve with the corner cell as its control point.
+        """
+        if self.next is None:
+            return self.x, self.y
+        a, b = self.at, self.next
+        f = 1 - math.hypot(b[1] - self.x, b[0] - self.y)  # 0..1 along this cell-to-cell step
+        after = self.path[0] if self.path and self.path[0] != b else None
+        if f < 0.5 and turns(self.came_from, a, b):
+            return bezier(mid(self.came_from, a), a, mid(a, b), f + 0.5)
+        if f >= 0.5 and turns(a, b, after):
+            return bezier(mid(a, b), b, mid(b, after), f - 0.5)
+        return self.x, self.y
 
     def update(self, dt, traffic):
         """Drive for dt seconds. Time left over after reaching a cell is used
@@ -97,6 +139,7 @@ class Robot:
             if dist <= self.speed * budget:  # reach the next cell: free the one behind us
                 self.x, self.y = float(tx), float(ty)
                 traffic.release(self, self.at)
+                self.came_from = self.at
                 self.at, self.next = self.next, None
                 budget -= dist / self.speed
                 step = dist

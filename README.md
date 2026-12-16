@@ -6,7 +6,11 @@ A small, step-by-step Python simulator for autonomous mobile robots (AMRs) in a 
 
 ![3D view](lessons/step4-3d.jpg)
 
-## Current stage: Step 4, three kinds of robot
+## Current stage: Step 5, two-way aisles
+
+Aisles have a lane each way. Robots drive curves at corners, make U-turns, and swing into the other lane to pass a picker that is waiting for an operator. (Step 4 below is still how the work is organised.)
+
+### Step 4, three kinds of robot
 
 A distribution centre flow: **putaway** robots move pallets from inbound docks to storage, **picker** robots pick multi-order tasks across storage and drop pallets on pre-wrap staging points (STPs), and **wrap** robots feed the stretch-wrapper and move wrapped pallets to post-wrap STPs for the truck.
 
@@ -57,6 +61,7 @@ python test_sim.py
 | `robot.py` | A robot that reserves cells before driving into them, with a battery |
 | `traffic.py` | Cell reservations: one robot per cell |
 | `sim.py` | The fleet manager: orders, allocation, charging, deadlock breaking |
+| `layouts/two-way.json` | The Step 5 warehouse with one-way lanes (`v ^ > <`); the default for the dashboard and recorder |
 | `layouts/three-roles.json` | The distribution centre: docks, storage, STPs, wrapper, robot parking, and all timings |
 | `ops.py` | The three robot roles, jobs as lists of stops, the wrapper and trucks |
 | `spacetime.py` | Space-time A* and the reservation table (cooperative planning) |
@@ -75,6 +80,7 @@ python test_sim.py
 - [Step 2: the fleet manager](lessons/step2.md)
 - [Step 3: the fleet manager dashboard](lessons/step3.md)
 - [Step 4: three kinds of robot](lessons/step4.md)
+- [Step 5: two-way aisles, curves and overtaking](lessons/step5.md)
 
 ## Roadmap
 
@@ -82,4 +88,5 @@ python test_sim.py
 - [x] Step 2: many robots, orders, task allocation, traffic control, battery and charging
 - [x] Step 3: fleet manager dashboard
 - [x] Step 4: putaway, picker and wrap robots; space-time planning
-- [ ] Step 5: layout editor, or a four-way shuttle system
+- [x] Step 5: two-way aisles, curves, U-turns, overtaking
+- [ ] Step 6: layout editor, or a four-way shuttle system

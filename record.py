@@ -17,7 +17,7 @@ from ops import OpsSimulation
 
 DT = 0.05  # simulation step, seconds
 SAMPLE_EVERY = 2  # save one frame every 2 steps = 10 frames per second
-LAYOUT = "layouts/three-roles.json"
+LAYOUT = "layouts/two-way.json"
 
 
 def pallet_code(p):
@@ -41,7 +41,7 @@ def record(seconds=300, layout_path=LAYOUT, out="viewer/replay.js"):
             continue
         frames.append({
             "t": round(sim.time, 2),
-            "r": [[round(r.x, 3), round(r.y, 3), r.label, round(r.battery, 1),
+            "r": [[round(r.pose[0], 3), round(r.pose[1], 3), r.label, round(r.battery, 1),
                    ([list(r.next)] if r.next else []) + [list(c) for c in r.path],
                    pallet_code(r.carrying)]
                   for r in sim.robots],

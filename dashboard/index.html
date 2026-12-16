@@ -216,6 +216,13 @@ function draw() {
   layout.map.forEach((row, r) => [...row].forEach((ch, c) => {
     ctx.fillStyle = FLOOR[ch] || "#1a212b";
     ctx.fillRect(c * cell, r * cell, cell - 1, cell - 1);
+    const lane = { ">": 0, "v": 90, "<": 180, "^": 270 }[ch];
+    if (lane !== undefined) {  // one-way lane: draw a faint chevron pointing the way to drive
+      ctx.save(); ctx.translate(c * cell + cell / 2, r * cell + cell / 2); ctx.rotate(lane * Math.PI / 180);
+      ctx.strokeStyle = "#3fc1c955"; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(-cell * .12, -cell * .18); ctx.lineTo(cell * .1, 0); ctx.lineTo(-cell * .12, cell * .18); ctx.stroke();
+      ctx.restore();
+    }
     const label = stpName[key([r, c])] || TAG[ch];
     if (label) { ctx.fillStyle = "#ffffff70"; ctx.font = `600 ${cell * .28}px sans-serif`;
       ctx.fillText(label, c * cell + cell / 2, r * cell + cell * .84); }
@@ -370,7 +377,8 @@ async function poll() {
     `<span><i style="background:#1d3352"></i>IN inbound dock</span><span><i style="background:#16344a"></i>BUF buffer</span><span><i style="background:#5a4430"></i>Rack (bar under = stock)</span>
      <span><i style="background:#2d2a4a"></i>PRE pre-wrap STP</span><span><i style="background:#4a5668"></i>Wrapper</span>
      <span><i style="background:#203a2a"></i>POST post-wrap STP</span><span><i style="background:#4a3d16"></i>Charger</span>
-     <span><i style="background:#e0c08f"></i>Pallet (striped = wrapped)</span>`;
+     <span><i style="background:#e0c08f"></i>Pallet (striped = wrapped)</span>
+     <span style="color:#3fc1c9">› one-way lane (robots may borrow the other lane to pass)</span>`;
   buildRoles(); sizeCanvas(); addEventListener("resize", sizeCanvas);
   (function frame() { draw(); requestAnimationFrame(frame); })();
   poll();

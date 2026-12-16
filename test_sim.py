@@ -87,7 +87,53 @@ def test_buffer():
     assert most <= len(sim.buffer), "more pallets in the buffer than buffer spots"
 
 
+def test_overtake():
+    """Step 5: a picker waits for the operator in a one-way lane. A robot behind it
+    swings out into the other lane, passes, and pulls back in."""
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/two-way.json"), pick_task_every_s=0, inbound_pallet_every_s=0)
+    waiting, passer = sim.robots[3], sim.robots[4]  # PICK-1, PICK-2
+
+    def place(robot, cell):
+        sim.traffic.release(robot, robot.at)
+        robot.at, robot.came_from = cell, None
+        robot.y, robot.x = map(float, cell)
+        sim.traffic.reserve(robot, cell)
+
+    place(waiting, (3, 6))
+    waiting.paused = True  # standing still, as if the operator is picking
+    place(passer, (0, 6))
+    sim.send(passer, (4, 6))  # straight down the same southbound lane, past the waiting picker
+    route = [passer.at]
+    while sim.time < 20 and not (passer.arrived and passer.at == (4, 6)):
+        sim.step(0.05)
+        if passer.at != route[-1]:
+            route.append(passer.at)
+    print(f"overtake: {passer.name} drove {route} in {sim.time:.1f}s")
+    assert passer.at == (4, 6), "the robot never got past"
+    assert (2, 7) in route and (3, 7) in route, "it did not pass in the other lane"
+    assert sim.time < 6, "it waited behind instead of passing"
+
+
+def test_two_way(minutes=20, seed=1):
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/two-way.json"), seed=seed)
+    gap, stuck, battery = float("inf"), 0.0, 100.0
+    while sim.time < minutes * 60:
+        sim.step(0.05)
+        for i, a in enumerate(sim.robots):
+            stuck, battery = max(stuck, a.stuck), min(battery, a.battery)
+            for b in sim.robots[i + 1:]:
+                gap = min(gap, math.hypot(a.x - b.x, a.y - b.y))
+    s = sim.stats()
+    print(f"two-way, seed {seed}: {s['orders_picked']} orders picked, {s['wrapped']} wrapped, "
+          f"closest robots {gap:.2f}, longest stuck {stuck:.1f}s, lowest battery {battery:.0f}%")
+    assert gap >= 0.99 and stuck < 20 and battery > 0 and s["shipped"] > 0
+
+
 if __name__ == "__main__":
+    test_overtake()
+    test_two_way()
     test_manager_controls()
     test_buffer()
     for seed in (1, 2):
