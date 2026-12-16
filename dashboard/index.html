@@ -224,7 +224,7 @@
         <option value="points">LM &amp; action points, and their paths</option></select></label>
       <span class="heatKey" id="heatKey" hidden>few <i></i> many seconds</span>
       <label title="Every storage location, dock, buffer spot and STP with its number"><input type="checkbox" id="numChk"> Location numbers</label>
-      <label title="A dashed line from each busy robot through its stops to where it takes the pallet"><input type="checkbox" id="routeChk" checked> Task routes</label>
+      <label title="Mark where each busy robot takes its pallet"><input type="checkbox" id="routeChk"> Destinations</label>
       <label>Zoom <select id="zoomSel"><option value="1">Fit</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label></div>
     <div id="mapBox" style="overflow:auto;max-height:82vh;position:relative"><canvas id="map"></canvas>
       <div id="mapTip" style="position:absolute;display:none;pointer-events:none;background:#0b1016ee;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;white-space:nowrap;z-index:5"></div></div>
@@ -431,8 +431,8 @@ function draw() {
     ctx.fillStyle = FLOOR[ch] || "#1a212b";
     ctx.fillRect(c * cell, r * cell, cell - 1, cell - 1);
     const role = { u: "putaway", k: "picker", r: "wrap" }[ch];
-    if (role) {  // a parking pocket beside the lane: dashed outline in the robot type's colour, "P"
-      ctx.save(); ctx.setLineDash([3, 2]); ctx.strokeStyle = layout.roles[role].color; ctx.lineWidth = 1.5;
+    if (role) {  // a parking pocket beside the lane: outline in the robot type's colour, "P"
+      ctx.save(); ctx.strokeStyle = layout.roles[role].color; ctx.lineWidth = 1.5;
       ctx.strokeRect(c * cell + 2, r * cell + 2, cell - 5, cell - 5); ctx.restore();
       ctx.fillStyle = layout.roles[role].color + "aa"; ctx.font = `700 ${cell * .5}px sans-serif`;
       ctx.fillText("P", c * cell + cell / 2, r * cell + cell / 2);

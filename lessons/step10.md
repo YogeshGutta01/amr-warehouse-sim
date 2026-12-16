@@ -28,7 +28,7 @@ The **Inventory** card lists every storage location and every pallet: on the doc
 
 The **Live tasks** card shows every robot's current task by location number. For example, `AP-3  Put away  BUF23 → S0207`, or a pick `S0311 → a free pre-wrap STP` with its stops `PALOMAT › S0311 › S0199 › S0880 › …`. The current stop is in bold and finished stops are greyed out.
 
-With **Task routes** ticked, the map draws a dashed line from each busy robot through its remaining stops to its destination, which is marked with a hollow square. Click a robot in the list to highlight its route.
+Tick **Destinations** to mark where each busy robot takes its pallet with a hollow square in its colour. Click a robot in the list to label its destination on the map. (No extra lines: the robot's own path line already shows the way.)
 
 ![Live tasks](step10-live-tasks.jpg)
 

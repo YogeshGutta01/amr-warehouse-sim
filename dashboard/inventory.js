@@ -37,28 +37,18 @@
       ctx.strokeStyle = "#dc3c3d"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, cell * .55, 0, 7); ctx.stroke();
       ctx.fillStyle = "#dc3c3d"; ctx.font = `700 ${Math.max(9, cell * .5)}px sans-serif`; ctx.fillText("!", x, y);
     }
-    // task routes: robot → its remaining stops, dashed, in the robot's colour
-    const now = performance.now();
-    if ($("routeChk").checked || (selRobot && now < selUntil)) {
-      for (const r of state.robots) {
-        if (!r.task) continue;
-        const picked = selRobot && now < selUntil;
-        if (!$("routeChk").checked && r.name !== selRobot) continue;
-        const pts = [[r.y, r.x], ...r.task.cells.slice(r.task.index).filter(Boolean)];
-        if (pts.length < 2) continue;
-        const hi = picked && r.name === selRobot;
-        ctx.save(); ctx.setLineDash([cell * .35, cell * .25]); ctx.strokeStyle = r.color;
-        ctx.globalAlpha = picked && !hi ? .15 : hi ? 1 : .55; ctx.lineWidth = hi ? 3 : 1.5;
-        ctx.beginPath(); pts.forEach(([y, x], i) => ctx[i ? "lineTo" : "moveTo"](x * cell + cell / 2, y * cell + cell / 2)); ctx.stroke();
-        ctx.setLineDash([]);
-        const [ty, tx] = pts[pts.length - 1];  // the destination: a hollow square
-        ctx.lineWidth = 2; ctx.strokeRect(tx * cell + cell * .12, ty * cell + cell * .12, cell * .76, cell * .76);
-        if (hi || cell >= 18) {
-          ctx.globalAlpha = 1; ctx.fillStyle = "#e6edf3"; ctx.font = `600 ${Math.max(9, cell * .3)}px sans-serif`;
-          ctx.fillText(`${r.name} → ${r.task.to}`, tx * cell + cell / 2, ty * cell - cell * .25);
-        }
-        ctx.restore();
-      }
+    // task destinations: a hollow square on where each robot takes its pallet (no lines:
+    // the robot's real path is already drawn). A robot picked in Live tasks gets its label.
+    const now = performance.now(), picked = selRobot && now < selUntil;
+    for (const r of state.robots) {
+      if (!r.task || !(($("routeChk").checked) || (picked && r.name === selRobot))) continue;
+      const dest = r.task.cells[r.task.cells.length - 1]; if (!dest) continue;
+      const [ty, tx] = dest, hi = picked && r.name === selRobot;
+      ctx.save(); ctx.strokeStyle = r.color; ctx.lineWidth = hi ? 3 : 1.5; ctx.globalAlpha = picked && !hi ? .3 : 1;
+      ctx.strokeRect(tx * cell + cell * .12, ty * cell + cell * .12, cell * .76, cell * .76);
+      if (hi) { ctx.fillStyle = "#e6edf3"; ctx.font = `600 ${Math.max(10, cell * .3)}px sans-serif`;
+        ctx.fillText(`${r.name} → ${r.task.to}`, tx * cell + cell / 2, ty * cell - cell * .3); }
+      ctx.restore();
     }
     // location numbers
     if ($("numChk").checked) {
