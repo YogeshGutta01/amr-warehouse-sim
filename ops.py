@@ -81,6 +81,7 @@ class Stop:
     waiting: str = "waiting for a free spot"  # label while choose() has nothing free yet
     ready: object = None  # function() -> bool: the work can't start until this is true
     ready_label: str = "waiting for the wrapper to finish"
+    pallet: object = None  # function() -> bool: is the pallet the robot comes for still here? (Step 10)
 
 
 @dataclass
@@ -89,6 +90,7 @@ class Job:
     stops: list
     index: int = 0
     wrapper: object = None  # for wrap jobs: which wrapper the pallet goes to
+    manual: object = None  # the hand-assigned task this job carries out, if any
 
     @property
     def stop(self):
@@ -206,6 +208,9 @@ class OpsSimulation(Simulation):
             self.names[c] = f"EMPTY{i}"
         if self.palomat:
             self.names[self.palomat] = "PALOMAT"
+        # Step 10: a robot that finds no pallet where it was sent ends the task and flags the place
+        self.flagged = {}  # cell -> the exception: a pallet was expected there but wasn't
+        self.exceptions = deque(maxlen=30)
         if cfg.get("initial_buffer_fill"):
             self.fill_buffer(cfg["initial_buffer_fill"])
         self.task_by_id = {}
@@ -455,7 +460,8 @@ class OpsSimulation(Simulation):
                 return
             self.claimed |= {b, loc}
             self.start_job(robot, Job("putaway", [
-                Stop(b, "to buffer", "lifting pallet from buffer", hs, take_from(self.buffer, b)),
+                Stop(b, "to buffer", "lifting pallet from buffer", hs, take_from(self.buffer, b),
+                     pallet=lambda b=b: self.buffer[b] is not None),
                 Stop(loc, "to storage", "storing pallet", hs, lambda r, loc=loc: store(r, loc))]))
 
         # 2 and 3. pallets at the inbound docks
@@ -479,7 +485,8 @@ class OpsSimulation(Simulation):
                 return
             self.claimed |= {dock, loc}
             self.start_job(robot, Job("putaway", [
-                Stop(dock, "to inbound dock", "lifting pallet", hs, take_from(self.docks, dock)),
+                Stop(dock, "to inbound dock", "lifting pallet", hs, take_from(self.docks, dock),
+                     pallet=lambda d=dock: self.docks[d] is not None),
                 last]))
 
     def assign_empties(self):
@@ -530,7 +537,8 @@ class OpsSimulation(Simulation):
             if done:
                 done(drop)
 
-        return [Stop(loc, f"to {self.place_name(loc)} for an empty pallet{note}", "lifting empty pallet", hs, lift),
+        return [Stop(loc, f"to {self.place_name(loc)} for an empty pallet{note}", "lifting empty pallet", hs, lift,
+                     pallet=lambda: loc in self.empties),
                 Stop(drop, f"to {self.place_name(drop)}{note}", "stacking empty pallet", hs, stack)]
 
     def run_palomat(self, dt):
@@ -747,7 +755,8 @@ class OpsSimulation(Simulation):
                 q.finish(task)
 
             to = "to storage" if task.dest in self.stock else "to buffer"
-            stops = [Stop(task.source, f"to {self.place_name(task.source)} (assigned)", "lifting pallet", hs, take),
+            stops = [Stop(task.source, f"to {self.place_name(task.source)} (assigned)", "lifting pallet", hs, take,
+                          pallet=lambda: places[task.source] is not None),
                      Stop(task.dest, f"{to} {self.place_name(task.dest)} (assigned)", "putting pallet down", hs, put)]
         elif task.kind == "extract":
             def done(drop):
@@ -802,6 +811,8 @@ class OpsSimulation(Simulation):
         elif robot.state == "job_go" and robot.arrived:
             if robot.at == stop.cell and stop.ready and not stop.ready():
                 robot.label = stop.ready_label  # arrived early: wait here
+            elif robot.at == stop.cell and stop.pallet and not stop.pallet():
+                self.no_pallet(robot)  # Step 10: nothing to lift here
             elif robot.at == stop.cell:
                 robot.state, robot.label, robot.timer = "job_work", stop.working, stop.seconds
             else:
@@ -817,6 +828,60 @@ class OpsSimulation(Simulation):
                 else:
                     robot.job, robot.state, robot.label = None, "idle", "idle"
 
+    # ---- Step 10: exceptions --------------------------------------------------
+    def no_pallet(self, robot):
+        """The robot's sensor finds no pallet where it was sent: flag the place, end the task, move on."""
+        job, cell = robot.job, robot.job.stop.cell
+        for s in job.stops[job.index:]:
+            if s.cell:
+                self.claimed.discard(s.cell)
+        if job.kind == "empty":  # extraction: the drop no longer expects this pallet
+            ex = self.extractions.pop(cell, None)
+            if ex:
+                self.pending_drop[ex["drop"]] -= 1
+        if job.manual:
+            job.manual.status, job.manual.finished = "failed", self.time
+            job.manual.note = f"no pallet found at {self.place_name(cell)}"
+        what = {"putaway": "put-away", "empty": "extraction"}.get(job.kind, job.kind)
+        ex = {"cell": cell, "place": self.place_name(cell), "robot": robot.name, "task": what,
+              "time": self.time, "reason": "no pallet found"}
+        self.flagged[cell] = ex
+        self.exceptions.append(ex)
+        self.count["no_pallet"] = self.count.get("no_pallet", 0) + 1
+        robot.job, robot.state = None, "idle"
+        robot.label = f"no pallet at {self.place_name(cell)}: task ended"
+
+    def remove_pallet(self, cell):
+        """Someone takes a pallet away by hand (to test what robots do when it is missing)."""
+        cell = tuple(cell)
+        if any(r.job and r.state == "job_work" and r.job.stop.cell == cell for r in self.robots):
+            return False  # a robot is lifting it right now
+        for places in (self.docks, self.buffer):
+            if cell in places and places[cell] is not None:
+                places[cell] = None
+                return True
+        if cell in self.empties:
+            self.empties.discard(cell)
+            return True
+        return False
+
+    def clear_flag(self, cell):
+        return self.flagged.pop(tuple(cell), None) is not None
+
+    def robot_task(self, robot):
+        """Where a robot's job takes its pallet from and to, by place name (Step 10)."""
+        job = robot.job
+        if job is None:
+            return None
+        names = [self.place_name(s.cell) if s.cell else "PALOMAT" if "palomat" in s.going
+                 else "a free " + s.going.removeprefix("to ") for s in job.stops]
+        cells = [list(s.cell) if s.cell else None for s in job.stops]
+        start = 0
+        if job.kind == "pick":  # it starts at the palomat, but the goods come from the first storage location
+            start = next((i for i, s in enumerate(job.stops) if s.cell in self.stock), 0)
+        return {"kind": job.kind, "from": names[start], "to": names[-1], "stops": names, "cells": cells,
+                "index": job.index, "manual": job.manual.id if job.manual else None}
+
     def command(self, robot, action):
         if action in ("charge", "home") and robot.job:
             return f"{robot.name} is busy ({robot.label}); try again when it is idle"
@@ -827,6 +892,9 @@ class OpsSimulation(Simulation):
         self.generate()
         self.run_wrapper(dt)
         self.run_palomat(dt)
+        if self.flagged and self.tick % 10 == 0:  # a pallet is back on a flagged place: clear the flag
+            for c in [c for c in self.flagged if self.docks.get(c) or self.buffer.get(c) or c in self.empties]:
+                del self.flagged[c]
         self.ship()
         self.assign_orders()
         if self.tick % 20 == 0:

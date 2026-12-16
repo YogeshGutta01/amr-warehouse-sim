@@ -74,6 +74,12 @@ class Monitor:
         def full(places):
             return sum(1 for p in places.values() if p), len(places)
 
+        # Step 10: a robot found no pallet where it was sent
+        for ex in list(getattr(sim, "flagged", {}).values())[-5:]:
+            ago = round((sim.time - ex["time"]) / 60)
+            add(WARNING, f"No pallet found at {ex['place']}: {ex['robot']} ended its {ex['task']} task and took "
+                         f"the next one ({ago} min ago). Check the location, then clear the flag.", ex["cell"])
+
         # staging areas
         n, total = full(sim.prewrap)
         if total and n == total:

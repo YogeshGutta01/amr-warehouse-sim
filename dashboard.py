@@ -139,6 +139,10 @@ class Fleet:
             self.say(f"Pick task #{task.id} ({len(task.orders)} orders) dropped on pre-wrap STP "
                      f"by {task.robot} in {task.done - task.created:.0f}s")
         self.seen["tasks"] = len(sim.done_tasks)
+        n_ex = c.get("no_pallet", 0)
+        for ex in list(sim.exceptions)[len(sim.exceptions) - min(n_ex - self.seen.get("no_pallet", 0), len(sim.exceptions)):]:
+            self.say(f"⚠ {ex['robot']} found no pallet at {ex['place']}: {ex['task']} task ended, location flagged")
+        self.seen["no_pallet"] = n_ex
         msgs = {"received": "Inbound pallet arrived at a dock", "stored": "Pallet put away in storage",
                 "buffered": "Storage full: pallet parked in the buffer",
                 "wrapped": "Wrapper finished a pallet", "shipped": "Wrapped pallet shipped from post-wrap STP"}
@@ -179,6 +183,7 @@ class Fleet:
                 "path": ([list(r.next)] if r.next else []) + [list(c) for c in r.path],
                 "distance": round(r.distance, 1),
                 "home": list(r.home), "park": "P-" + r.name,  # its own parking spot
+                "task": sim.robot_task(r),  # Step 10: source -> destination of the current job
             } for r in sim.robots]
             tasks = list(sim.tasks) + sim.active_tasks + sim.done_tasks[-12:][::-1]
             cpp = sim.cfg["cases_per_pallet"]
@@ -198,6 +203,7 @@ class Fleet:
                               "progress": 1 - w.wrapping[1] / sim.cfg["wrap_seconds"] if w.wrapping else 0}
                              for w in sim.wrappers],
                 "stock": [[loc[0], loc[1], round(n / cpp, 2)] for loc, n in sim.stock.items()],
+                "cases_per_pallet": cpp, "reserved": [[l[0], l[1], n] for l, n in sim.reserved.items() if n],
                 "log": list(self.log),
                 "layout_file": Path(self.layout_path).name,
                 "alerts": self.monitor.alerts(),
@@ -208,6 +214,10 @@ class Fleet:
                             "empties": [list(c) for c in sim.empties],
                             "extract": self.extract_json()},  # Step 8
                 "claimed": sorted(sim.place_name(c) for c in sim.claimed),  # places a robot is on its way to
+                # Step 10: places where a robot found no pallet, and the last exceptions
+                "flagged": [{**f, "cell": list(f["cell"]), "age": round(sim.time - f["time"])} for f in sim.flagged.values()],
+                "exceptions": [{**f, "cell": list(f["cell"]), "age": round(sim.time - f["time"])}
+                               for f in reversed(sim.exceptions)][:10],
             }
 
     def extract_json(self):
@@ -236,6 +246,7 @@ class Fleet:
                 "points": self.sim.wh.points, "paths": self.sim.wh.paths,  # Step 9: LM/AP point map
                 "route_on_points": self.sim.wh.allowed is not None,
                 "names": {f"{c[0]},{c[1]}": n for c, n in self.sim.names.items()},
+                "sku": {f"{c[0]},{c[1]}": s for c, s in self.sim.book.sku_of.items()},  # what each location holds
                 "settings": self.sim.cfg}
 
     # ---- what the browser can change ----------------------------------------
@@ -316,6 +327,29 @@ class Fleet:
             j = self.sim.manual.json(task)
             self.say(f"Assigned: {j['what']} {j['source']} → {j['dest']} ({task.robot or 'any free robot'})")
             return 200, j
+
+    def generate_points(self, body):
+        """A point map for the editor's grid; action points get the simulator's location numbers."""
+        with self.lock:
+            same = ["".join(r) for r in self.sim.wh.grid] == body["map"]
+            names = dict(self.sim.names) if same else None
+        points, paths = pointmap.generate(body["map"], names)
+        return 200, {"points": points, "paths": paths}
+
+    def pallet_remove(self, body):
+        """Take a pallet away by hand, to test what a robot does when it isn't there (Step 10)."""
+        with self.lock:
+            cell = self.cell_of(body.get("place"))
+            ok = cell is not None and self.sim.remove_pallet(cell)
+            if ok:
+                self.say(f"Pallet removed by hand from {self.sim.place_name(cell)}")
+        return (200, {"ok": True}) if ok else (409, {"error": "there is no pallet there that can be removed (or a robot is lifting it right now)"})
+
+    def flag_clear(self, body):
+        with self.lock:
+            cell = self.cell_of(body.get("place"))
+            ok = cell is not None and self.sim.clear_flag(cell)
+        return (200, {"ok": True}) if ok else (409, {"error": "that place has no flag"})
 
     def assign_cancel(self, body):
         with self.lock:
@@ -448,8 +482,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/compare": lambda b: (200, layout_tools.compare(b.get("files", []),
                                                                      min(60, int(b.get("minutes", 20))))),
                   "/api/load": self.fleet.load_layout,
-                  "/api/points/generate": lambda b: (200, dict(zip(("points", "paths"),
-                                                                    pointmap.generate(b["map"])))),
+                  "/api/points/generate": self.fleet.generate_points,
                   "/api/orders/import": self.fleet.import_orders,
                   "/api/orders/priority": self.fleet.order_priority,
                   "/api/orders/cancel": self.fleet.order_cancel,
@@ -459,7 +492,10 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/assign": self.fleet.assign,
                   "/api/assign/cancel": self.fleet.assign_cancel,
                   "/api/assign/move": self.fleet.assign_move,
-                  "/api/assign/pick": self.fleet.assign_pick}
+                  "/api/assign/pick": self.fleet.assign_pick,
+                  # exceptions (Step 10)
+                  "/api/pallet/remove": self.fleet.pallet_remove,
+                  "/api/flag/clear": self.fleet.flag_clear}
         if self.path not in routes:
             return self.send_json(404, {"error": "not found"})
         try:

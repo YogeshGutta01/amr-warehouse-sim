@@ -302,7 +302,36 @@ def test_point_map():
           f"{sim.count['stored']} pallets and finished {len(sim.done_tasks)} pick tasks on the paths")
 
 
+def test_no_pallet():
+    """Step 10: a pallet is taken away while an AP bot drives to it: the bot flags the place and moves on."""
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/big.json"), seed=1)
+    robot = None
+    while sim.time < 300 and robot is None:
+        sim.step(0.05)
+        for r in sim.robots:
+            if r.job and r.job.kind == "putaway" and r.job.index == 0 and r.state == "job_go":
+                task = sim.robot_task(r)
+                assert task["from"] == sim.place_name(r.job.stop.cell) and task["to"].startswith(("S", "BUF")), task
+                cell, robot = r.job.stop.cell, r
+                assert sim.remove_pallet(cell)
+                break
+    assert robot is not None, "no putaway task started"
+    while sim.time < 400 and not sim.exceptions:
+        sim.step(0.05)
+    ex = sim.exceptions[-1]
+    assert ex["robot"] == robot.name and ex["cell"] == cell and ex["reason"] == "no pallet found", ex
+    assert cell not in sim.claimed
+    start = sim.time
+    while sim.time < start + 60 and robot.job is None:
+        sim.step(0.05)
+    assert robot.job is not None, f"{robot.name} did not take a next task"
+    print(f"no pallet: {robot.name} found nothing at {ex['place']}, flagged it and took a new "
+          f"{robot.job.kind} task {sim.robot_task(robot)['from']} -> {sim.robot_task(robot)['to']}")
+
+
 if __name__ == "__main__":
+    test_no_pallet()
     test_point_map()
     test_palomat()
     test_assign()

@@ -185,8 +185,10 @@ class ManualQueue:
             busy.add(robot.name)
             task.status, task.started, task.ran_on, task.note = "running", sim.time, robot.name, ""
             sim.start_manual(robot, task)
+            if robot.job:
+                robot.job.manual = task
         # finished tasks: keep the last 20 for the dashboard
-        done = [t for t in self.tasks if t.status in ("done", "cancelled")]
+        done = [t for t in self.tasks if t.status in ("done", "cancelled", "failed")]
         for t in done[:-20]:
             self.tasks.remove(t)
 
