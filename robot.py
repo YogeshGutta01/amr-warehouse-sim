@@ -58,6 +58,7 @@ class Robot:
         self.paused = False  # set by the manager from the dashboard
         self.hold = 0.0  # time spent so far on a planned wait
         self.total_wait = 0.0  # seconds blocked by other robots, ever (for stats)
+        self.battery_per_cell = BATTERY_PER_CELL  # a layout can change this (bigger batteries)
         self.came_from = None  # the cell before `at` (Step 5: used to draw curves)
 
     @property
@@ -149,4 +150,4 @@ class Robot:
                 self.y += dy / dist * step
                 budget = 0.0
             self.distance += step
-            self.battery = max(0.0, self.battery - BATTERY_PER_CELL * step)
+            self.battery = max(0.0, self.battery - self.battery_per_cell * step)

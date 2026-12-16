@@ -26,12 +26,14 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from layout import Warehouse
+from alerts import Monitor
+import layout_tools
 from ops import ROLES, OpsSimulation
 
 HOST, PORT = "127.0.0.1", 8000
 DT = 0.05  # simulation step, seconds
 STATIC = Path(__file__).parent / "dashboard"
-DEFAULT_LAYOUT = "layouts/two-way.json"  # Step 5 (Step 4 used layouts/three-roles.json)
+DEFAULT_LAYOUT = "layouts/big.json"  # 1000 locations (smaller: layouts/two-way.json, layouts/three-roles.json)
 
 
 def rgb(c):
@@ -42,21 +44,89 @@ def pallet_json(p):
     return None if p is None else {"id": p.id, "kind": p.kind, "cases": p.cases, "wrapped": p.wrapped}
 
 
+class KPIHistory:
+    """KPIs over time for the dashboard charts (Step 5).
+
+    Every simulated second we note which robots are busy; every 10 seconds we
+    store one point: rates over the last 10 minutes, how busy each robot type
+    was, average battery, and how full each staging area is. Up to 2 hours.
+    """
+    EVERY = 10.0  # seconds of simulated time between points
+    WINDOW = 600.0  # rates are measured over the last 10 minutes
+    KEEP = 720  # points = 2 hours
+
+    def __init__(self, sim):
+        self.sim = sim
+        self.points = deque(maxlen=self.KEEP)
+        self.counts = deque()  # (time, orders picked, pallets wrapped) for the rolling rates
+        self.busy = {}  # role -> [busy samples, samples]
+        self.next_sample = self.next_point = 0.0
+
+    def update(self):
+        sim = self.sim
+        if sim.time < self.next_sample:
+            return
+        self.next_sample = sim.time + 1.0
+        for r in sim.robots:
+            b = self.busy.setdefault(r.role, [0, 0])
+            b[0] += r.job is not None  # working on a job (not idle, parking or charging)
+            b[1] += 1
+        if sim.time < self.next_point:
+            return
+        self.next_point = sim.time + self.EVERY
+        self.counts.append((sim.time, sim.count["orders_picked"], sim.count["wrapped"]))
+        while self.counts[0][0] < sim.time - self.WINDOW:
+            self.counts.popleft()
+        t0, o0, w0 = self.counts[0]
+        span = max(sim.time - t0, 1.0)
+        battery = {}
+        for r in sim.robots:
+            battery.setdefault(r.role, []).append(r.battery)
+        full = lambda places: round(100 * sum(1 for p in places.values() if p) / max(1, len(places)), 1)
+        self.points.append({
+            "t": round(sim.time),
+            "orders_h": round((sim.count["orders_picked"] - o0) * 3600 / span) if sim.time - t0 >= 60 else None,
+            "wrapped_h": round((sim.count["wrapped"] - w0) * 3600 / span) if sim.time - t0 >= 60 else None,
+            "util": {role: round(100 * b / max(1, n), 1) for role, (b, n) in self.busy.items()},
+            "battery": {role: round(sum(v) / len(v), 1) for role, v in battery.items()},
+            "occupancy": {"inbound": full(sim.docks), "buffer": full(sim.buffer),
+                          "prewrap": full(sim.prewrap), "postwrap": full(sim.postwrap)},
+        })
+        self.busy = {}
+
+
 class Fleet:
     """Owns the simulation and everything the dashboard can do to it."""
 
     def __init__(self, layout_path=DEFAULT_LAYOUT):
-        self.sim = OpsSimulation(Warehouse(layout_path))
         self.lock = threading.Lock()
+        self.start(layout_path)
+
+    def start(self, layout_path):
+        """(Re)start the fleet on a layout. The layout editor calls this too."""
+        self.layout_path = layout_path
+        self.sim = OpsSimulation(Warehouse(layout_path))
         self.speed = 1.0
         self.running = True
         self.auto_every = self.sim.cfg["pick_task_every_s"]
         self.log = deque(maxlen=60)
+        self.history = KPIHistory(self.sim)
+        self.monitor = Monitor(self.sim)
         self.seen = dict(self.sim.count, tasks=0)
         by_role = {}
         for r in self.sim.robots:
             by_role.setdefault(r.role, []).append(r.name)
-        self.say("Fleet started: " + ", ".join(f"{len(v)} {k}" for k, v in by_role.items()))
+        self.say("Fleet started: " + ", ".join(f"{len(v)} {k}" for k, v in by_role.items())
+                 + f" on {Path(layout_path).name}")
+
+    def load_layout(self, body):
+        file = Path(str(body.get("file", ""))).name
+        path = layout_tools.LAYOUTS / file
+        if not path.exists() or layout_tools.check(layout_tools.load(file))["errors"]:
+            return 400, {"error": "that layout can't run (open it in the editor to see why)"}
+        with self.lock:
+            self.start(str(path))
+        return 200, {"ok": True}
 
     def say(self, text):
         self.log.appendleft({"t": round(self.sim.time, 1), "text": text})
@@ -84,6 +154,8 @@ class Fleet:
                     steps = max(1, round(self.speed))  # fast-forward = more small steps
                     for _ in range(steps):
                         self.sim.step(DT * self.speed / steps)
+                        self.history.update()
+                        self.monitor.update()
                     self.watch()
             time.sleep(max(0.0, DT - (time.perf_counter() - start)))
 
@@ -105,12 +177,15 @@ class Fleet:
                 "carrying": pallet_json(r.carrying),
                 "path": ([list(r.next)] if r.next else []) + [list(c) for c in r.path],
                 "distance": round(r.distance, 1),
+                "home": list(r.home), "park": "P-" + r.name,  # its own parking spot
             } for r in sim.robots]
             tasks = list(sim.tasks) + sim.active_tasks + sim.done_tasks[-12:][::-1]
             cpp = sim.cfg["cases_per_pallet"]
             return {
                 "time": round(sim.time, 1), "running": self.running, "speed": self.speed,
                 "auto": bool(sim.cfg["pick_task_every_s"]), "stats": sim.stats(),
+                "truck_every": sim.cfg.get("truck_every_s") or 0,
+                "next_truck_in": round(sim.next_truck_at - sim.time) if sim.cfg.get("truck_every_s") else None,
                 "robots": robots, "tasks": [self.task_json(t) for t in tasks],
                 "docks": [[list(c), pallet_json(p)] for c, p in sim.docks.items()],
                 "buffer": [[list(c), pallet_json(p)] for c, p in sim.buffer.items()],
@@ -121,11 +196,13 @@ class Fleet:
                             "progress": 1 - sim.wrapping[1] / sim.cfg["wrap_seconds"] if sim.wrapping else 0},
                 "stock": [[loc[0], loc[1], round(n / cpp, 2)] for loc, n in sim.stock.items()],
                 "log": list(self.log),
+                "layout_file": Path(self.layout_path).name,
+                "alerts": self.monitor.alerts(),
             }
 
     def layout(self):
         wh = self.sim.wh
-        return {"name": wh.name, "map": ["".join(row) for row in wh.grid],
+        return {"name": wh.name, "file": Path(self.layout_path).name, "map": ["".join(row) for row in wh.grid],
                 "roles": {role: {"color": rgb(colors[0]), "prefix": prefix}
                           for role, (_, prefix, colors) in ROLES.items()},
                 "pickers": [r.name for r in self.sim.robots if r.role == "picker"],
@@ -147,6 +224,42 @@ class Fleet:
             self.say(f"Pick task #{task.id} created: {len(task.orders)} orders, {len(task.lines)} stops "
                      f"({robot or 'auto-assign'}{', urgent' if task.urgent else ''})")
             return 200, self.task_json(task)
+
+    def import_orders(self, body):
+        with self.lock:
+            added, problems = self.sim.book.import_csv(body.get("csv", ""))
+            self.say(f"Imported {len(added)} orders" + (f" ({len(problems)} problems)" if problems else ""))
+            return 200, {"added": [o.id for o in added], "problems": problems}
+
+    def new_order(self, body):
+        """One order typed into the dashboard: items like "SKU-0042 x2, SKU-0107"."""
+        lines = []
+        for part in str(body.get("items", "")).replace(";", ",").split(","):
+            if not part.strip():
+                continue
+            sku, _, qty = part.strip().upper().partition("X")
+            lines.append((sku.strip(), int(qty) if qty.strip() else 1))
+        if not lines:
+            return 400, {"error": "add at least one item, e.g. SKU-0042 x2"}
+        due = body.get("due_min")
+        with self.lock:
+            try:
+                order = self.sim.book.add(lines, body.get("customer", ""), body.get("priority", "normal"),
+                                          float(due) * 60 if due else None)
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            self.say(f"Order {order.id} added ({order.priority}, {len(lines)} items)")
+            return 200, order.json(self.sim.time)
+
+    def order_priority(self, body):
+        with self.lock:
+            ok = self.sim.book.set_priority(body.get("id"), body.get("priority"))
+        return (200, {"ok": True}) if ok else (400, {"error": "unknown order or priority"})
+
+    def order_cancel(self, body):
+        with self.lock:
+            ok = self.sim.book.cancel(body.get("id"))
+        return (200, {"ok": True}) if ok else (409, {"error": "only waiting orders can be cancelled"})
 
     def cancel(self, body):
         with self.lock:
@@ -175,6 +288,14 @@ class Fleet:
                 self.sim.cfg["pick_task_every_s"] = self.auto_every if body["auto"] else None
                 self.sim.next_task_at = self.sim.time
                 self.say("Automatic pick tasks " + ("on" if body["auto"] else "off"))
+            if "truck_every" in body:  # seconds between trucks, 0 = no trucks
+                every = max(0, int(body["truck_every"]))
+                self.sim.cfg["truck_every_s"] = every
+                self.sim.next_truck_at = self.sim.time + every
+                self.say(f"Inbound trucks every {every // 60} min" if every else "Inbound trucks off")
+            if body.get("truck_now"):
+                n = self.sim.truck_arrives()
+                self.say(f"Truck arrived now with {n} pallets")
             return 200, {"ok": True}
 
 
@@ -198,11 +319,48 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, self.fleet.state())
         if self.path == "/api/layout":
             return self.send_json(200, self.fleet.layout())
+        if self.path == "/api/layouts":
+            return self.send_json(200, layout_tools.list_layouts())
+        if self.path.startswith("/api/layoutfile?file="):
+            try:
+                return self.send_json(200, layout_tools.load(self.path.split("=", 1)[1]))
+            except (OSError, ValueError):
+                return self.send_json(404, {"error": "no such layout"})
+        if self.path == "/api/orders":  # order management (Step 6)
+            with self.fleet.lock:
+                sim = self.fleet.sim
+                return self.send_json(200, {"summary": sim.book.summary(),
+                                            "orders": [o.json(sim.time) for o in list(sim.book.orders.values())[-300:]]})
+        if self.path == "/api/orders.csv":
+            with self.fleet.lock:
+                raw = self.fleet.sim.book.to_csv().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv")
+            self.send_header("Content-Disposition", "attachment; filename=orders.csv")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            return self.wfile.write(raw)
+        if self.path == "/api/heatmap":
+            with self.fleet.lock:
+                return self.send_json(200, self.fleet.monitor.heatmap())
+        if self.path == "/api/history":
+            with self.fleet.lock:
+                return self.send_json(200, list(self.fleet.history.points))
         return super().do_GET()  # serve dashboard/index.html
 
     def do_POST(self):
         routes = {"/api/tasks": self.fleet.create_task, "/api/cancel": self.fleet.cancel,
-                  "/api/command": self.fleet.command, "/api/settings": self.fleet.settings}
+                  "/api/command": self.fleet.command, "/api/settings": self.fleet.settings,
+                  # layout editor (Step 6)
+                  "/api/check": lambda b: (200, layout_tools.check(b)),
+                  "/api/save": lambda b: (200, layout_tools.save(b.get("file"), b.get("layout", {}))),
+                  "/api/compare": lambda b: (200, layout_tools.compare(b.get("files", []),
+                                                                     min(60, int(b.get("minutes", 20))))),
+                  "/api/load": self.fleet.load_layout,
+                  "/api/orders/import": self.fleet.import_orders,
+                  "/api/orders/priority": self.fleet.order_priority,
+                  "/api/orders/cancel": self.fleet.order_cancel,
+                  "/api/orders/new": self.fleet.new_order}
         if self.path not in routes:
             return self.send_json(404, {"error": "not found"})
         try:

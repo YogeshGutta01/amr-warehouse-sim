@@ -92,7 +92,8 @@ def test_overtake():
     swings out into the other lane, passes, and pulls back in."""
     from ops import OpsSimulation
     sim = OpsSimulation(Warehouse("layouts/two-way.json"), pick_task_every_s=0, inbound_pallet_every_s=0)
-    waiting, passer = sim.robots[3], sim.robots[4]  # PICK-1, PICK-2
+    pickers = [r for r in sim.robots if r.role == "picker"]
+    waiting, passer = pickers[0], pickers[1]
 
     def place(robot, cell):
         sim.traffic.release(robot, robot.at)
@@ -131,7 +132,83 @@ def test_two_way(minutes=20, seed=1):
     assert gap >= 0.99 and stuck < 20 and battery > 0 and s["shipped"] > 0
 
 
+def test_big(minutes=20):
+    """The 1000-location warehouse from make_layout.py."""
+    from ops import OpsSimulation
+    wh = Warehouse("layouts/big.json")
+    assert len(wh.rack_faces) == 1000 and len(wh.cells_of["B"]) == 300
+    sim = OpsSimulation(wh)
+    gap, battery = float("inf"), 100.0
+    while sim.time < minutes * 60:
+        sim.step(0.05)
+        for i, a in enumerate(sim.robots):
+            battery = min(battery, a.battery)
+            for b in sim.robots[i + 1:]:
+                gap = min(gap, math.hypot(a.x - b.x, a.y - b.y))
+    s = sim.stats()
+    stuck = max(r.stuck for r in sim.robots)
+    print(f"big warehouse: {s['stored']} put away, {s['orders_picked']} orders picked, {s['wrapped']} wrapped, "
+          f"closest robots {gap:.2f}, longest stuck {stuck:.1f}s, lowest battery {battery:.0f}%")
+    assert gap >= 0.99 and stuck < 20 and battery > 0 and s["stored"] > 0 and s["wrapped"] > 0
+
+
+def test_alerts():
+    """A slow wrapper and full storage must raise the right alerts, and the heatmap fills."""
+    from alerts import Monitor
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/big.json"), wrap_seconds=90, initial_fill=1.0, pick_task_every_s=15)
+    mon = Monitor(sim)
+    while sim.time < 1000:
+        sim.step(0.05)
+        mon.update()
+    text = " | ".join(a["text"] for a in mon.alerts())
+    print("alerts:", text[:160], "...")
+    assert "pre-wrap STP" in text and "Storage" in text and "buffer" in text
+    assert mon.heatmap()["visits"], "no traffic recorded"
+
+
+def test_layout_tools():
+    """The layout editor's checks: a good layout passes, a walled-off one doesn't."""
+    import layout_tools
+    good = layout_tools.load("big.json")
+    assert not layout_tools.check(good)["errors"]
+    walled = dict(good, map=[row[:4] + "#" + row[5:] for row in good["map"]])  # racks cut off the inbound side
+    res = layout_tools.check(walled)
+    assert res["errors"] and res["unreachable"], "a wall of racks should make the docks unreachable"
+    assert not layout_tools.save("Bad Name!", good)["ok"]
+    print(f"layout tools: check OK, walled-off layout flags {len(res['unreachable'])} unreachable cells")
+
+
+def test_orders():
+    """Order management: import, cancel, re-prioritise, and follow orders to shipped."""
+    from layout import Warehouse
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/big.json"), seed=1)
+    added, problems = sim.book.import_csv(
+        "order_id,customer,sku,qty,priority,due_min\n"
+        "U1,Acme,SKU-0042,3,urgent,15\nU1,Acme,SKU-0107,1,urgent,15\n"
+        "L1,Bob,SKU-0300,1,low,120\nX1,Bob,SKU-0400,1,normal,60\nBAD,Bob,SKU-9999,1,normal,60\n")
+    assert [o.id for o in added] == ["U1", "L1", "X1"] and len(problems) == 1, problems
+    assert sim.book.cancel("X1") and sim.book.orders["X1"].status == "cancelled"
+    assert sim.book.set_priority("L1", "high")
+    while sim.time < 40 * 60:
+        sim.step(0.05)
+    u1 = sim.book.orders["U1"]
+    assert u1.status == "shipped" and not u1.json(sim.time)["late"], u1
+    order = list(u1.times)
+    assert order == ["received", "queued", "picking", "on pre-wrap STP", "wrapping", "waiting for truck", "shipped"], order
+    assert sim.book.orders["X1"].status == "cancelled"  # a cancelled order is never picked
+    s = sim.book.summary()
+    assert s["by_status"]["shipped"] > 50, s
+    print(f"orders: U1 shipped at {u1.times['shipped']:.0f}s (due {u1.due:.0f}s); "
+          f"{s['by_status']['shipped']} shipped in 40 min, {s['late']} late")
+
+
 if __name__ == "__main__":
+    test_orders()
+    test_layout_tools()
+    test_alerts()
+    test_big()
     test_overtake()
     test_two_way()
     test_manager_controls()

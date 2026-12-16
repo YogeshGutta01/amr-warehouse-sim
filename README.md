@@ -66,6 +66,10 @@ python test_sim.py
 | `ops.py` | The three robot roles, jobs as lists of stops, the wrapper and trucks |
 | `spacetime.py` | Space-time A* and the reservation table (cooperative planning) |
 | `compare.py` | Runs layouts × planners on the same orders and prints a comparison |
+| `alerts.py` | Alerts, bottlenecks and the traffic heatmap for the dashboard |
+| `layout_tools.py` | Checks, saves and compares layouts for the layout editor (`dashboard/editor.html`) |
+| `orders.py` | Customer orders: CSV import, priorities, due times, tracking each order to shipped |
+| `make_layout.py` | Generates the big warehouse layout from a few numbers |
 | `dashboard.py` | Web server: runs the fleet and serves the dashboard API |
 | `dashboard/index.html` | The manager dashboard in the browser |
 | `main.py` | Draws the simulation with pygame |
@@ -81,6 +85,7 @@ python test_sim.py
 - [Step 3: the fleet manager dashboard](lessons/step3.md)
 - [Step 4: three kinds of robot](lessons/step4.md)
 - [Step 5: two-way aisles, curves and overtaking](lessons/step5.md)
+- [Step 6: alerts, layout editor, order management](lessons/step6.md)
 
 ## Roadmap
 
@@ -89,4 +94,5 @@ python test_sim.py
 - [x] Step 3: fleet manager dashboard
 - [x] Step 4: putaway, picker and wrap robots; space-time planning
 - [x] Step 5: two-way aisles, curves, U-turns, overtaking
-- [ ] Step 6: layout editor, or a four-way shuttle system
+- [x] Step 6: alerts, layout editor, order management
+- [ ] Step 7: a four-way shuttle system

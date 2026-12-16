@@ -8,9 +8,37 @@
   :root {
     --bg:#0d1117; --panel:#151b23; --panel2:#1c2530; --line:#2a3442; --text:#e6edf3;
     --muted:#8b98a8; --accent:#3fc1c9; --good:#4caf50; --warn:#f2b632; --bad:#e5534b;
-    --putaway:#3478f6; --picker:#2eaa5a; --wrap:#f08c28;
+    --putaway:#338ced; --picker:#00a888; --wrap:#e76624;
   }
   * { box-sizing:border-box; }
+  /* orders panel (Step 6) */
+  .ordHead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .ordHead h2 { margin:0; } .ordHead .spacer { flex:1; }
+  .ordTiles { display:grid; grid-template-columns:repeat(5, 1fr); gap:8px; margin-bottom:10px; }
+  .ordTile { background:var(--panel2); border-radius:9px; padding:8px 10px; border-left:3px solid var(--line); }
+  .ordTile .n { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .ordTile .t { color:var(--muted); font-size:12px; }
+  .ordTile.warn { border-left-color:var(--warn); } .ordTile.bad { border-left-color:var(--bad); }
+  .ordStages { display:flex; gap:4px; margin-bottom:12px; }
+  .ordStage { flex:1; background:var(--panel2); border-radius:7px; padding:5px 8px; font-size:12px; color:var(--muted);
+    display:flex; gap:6px; align-items:baseline; position:relative; }
+  .ordStage b { color:var(--text); font-size:15px; font-variant-numeric:tabular-nums; }
+  .ordStage:not(:last-child)::after { content:"›"; position:absolute; right:-8px; color:var(--muted); z-index:1; }
+  .ordForm { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:6px; }
+  .ordForm input { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:7px; padding:5px 8px; font:inherit; font-size:13px; }
+  .fileBtn { display:inline-flex; align-items:center; padding:5px 10px; border:1px solid var(--line); border-radius:7px;
+    background:var(--panel2); cursor:pointer; font-size:13px; } .fileBtn:hover { border-color:var(--accent); }
+  .fileBtn input { display:none; }
+  #ordMsg { font-size:12px; min-height:18px; margin-bottom:6px; }
+  .stepper { display:flex; align-items:center; gap:3px; white-space:nowrap; }
+  .stepper i { width:9px; height:9px; border-radius:50%; background:var(--line); display:inline-block; }
+  .stepper i.done { background:var(--accent); } .stepper i.now { background:var(--text); box-shadow:0 0 0 2px var(--accent); }
+  .stepper span { margin-left:6px; font-size:12px; color:var(--muted); }
+  td.items { max-width:260px; font-size:12px; color:var(--muted); }
+  td.late { color:var(--bad); font-weight:600; } td.risk { color:var(--warn); } td.ok { color:var(--muted); }
+  .prio { font-size:12px; padding:1px 7px; border-radius:9px; background:var(--panel2); }
+  .prio.urgent { color:var(--bad); } .prio.high { color:var(--warn); } .prio.low { color:var(--muted); }
+  .mono { font-family:ui-monospace, Menlo, monospace; font-size:12px; }
   body { margin:0; background:var(--bg); color:var(--text);
     font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   header { display:flex; align-items:center; gap:14px; padding:12px 20px; border-bottom:1px solid var(--line);
@@ -18,6 +46,7 @@
   header h1 { font-size:17px; margin:0; letter-spacing:.3px; }
   header .sub { color:var(--muted); font-size:13px; }
   header .spacer { flex:1; }
+  .navlink { color:var(--accent); font-size:13px; text-decoration:none; } .navlink:hover { text-decoration:underline; }
   .clock { font-variant-numeric:tabular-nums; color:var(--muted); min-width:80px; }
   button, select { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:7px;
     padding:6px 12px; font:inherit; cursor:pointer; }
@@ -78,6 +107,40 @@
   .log span { color:var(--muted); font-variant-numeric:tabular-nums; margin-right:8px; }
   #offline { display:none; position:fixed; inset:0; background:rgba(13,17,23,.92); z-index:10; place-items:center; text-align:center; }
   code { background:var(--panel2); padding:2px 6px; border-radius:4px; }
+  .chartsHead { display:flex; align-items:baseline; gap:12px; }
+  .chartsHead h2 { margin:0; } .chartsHead .note { color:var(--muted); font-size:12px; flex:1; }
+  .chartsHead button { font-size:12px; padding:4px 10px; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:14px; margin-top:12px; }
+  .chart { background:var(--panel2); border-radius:10px; padding:10px 12px 8px; position:relative; }
+  .chart h3 { font-size:13px; margin:0; font-weight:600; }
+  .chart .now { font-size:12px; color:var(--muted); margin:2px 0 4px; min-height:16px; font-variant-numeric:tabular-nums; }
+  .chart .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .chart .legend i { display:inline-block; width:12px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  .chart canvas { width:100%; height:150px; display:block; cursor:crosshair; }
+  .chart .tbl { max-height:190px; overflow:auto; }
+  .chart table { width:100%; font-size:12px; font-variant-numeric:tabular-nums; }
+  .tip { position:absolute; pointer-events:none; background:#0d1117ee; border:1px solid var(--line); border-radius:8px;
+    padding:6px 9px; font-size:12px; white-space:nowrap; display:none; z-index:3; }
+  .tip .tt { color:var(--muted); margin-bottom:3px; }
+  .tip .row { display:flex; gap:7px; align-items:center; }
+  .tip .row b { font-variant-numeric:tabular-nums; min-width:44px; }
+  .tip .row span { color:var(--muted); }
+  .tip i { width:10px; height:3px; border-radius:2px; display:inline-block; }
+  .alerts #alertList { display:flex; flex-direction:column; gap:6px; max-height:170px; overflow:auto; }
+  .alert { display:flex; gap:10px; align-items:baseline; padding:6px 10px; border-radius:8px; background:var(--panel2);
+    border-left:3px solid var(--muted); font-size:13px; cursor:default; }
+  .alert[data-cell] { cursor:pointer; } .alert[data-cell]:hover { background:#243041; }
+  .alert .lvl { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; min-width:78px; color:var(--muted); }
+  .alert.critical { border-left-color:#dc3c3d; } .alert.critical .lvl { color:#dc3c3d; }
+  .alert.warning { border-left-color:#fbb315; } .alert.warning .lvl { color:#fbb315; }
+  .alerts .ok { color:var(--muted); font-size:13px; }
+  #alertCount { color:var(--text); font-weight:600; text-transform:none; letter-spacing:0; margin-left:6px; }
+  .mapHead { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
+  .mapHead h2 { margin:0; flex:1; } .mapHead label { font-size:12px; color:var(--muted); }
+  .mapHead select { font-size:12px; padding:3px 6px; }
+  .heatKey { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+  .heatKey i { display:inline-block; width:70px; height:8px; border-radius:2px;
+    background:linear-gradient(90deg, rgba(255,107,61,.08), rgba(255,107,61,.9)); }
   @media (max-width: 1100px) { main { grid-template-columns:1fr; } .kpis { grid-template-columns:repeat(4,1fr); } .roles { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -85,12 +148,18 @@
 <header>
   <div><h1>Fleet Manager</h1><div class="sub" id="whName">connecting…</div></div>
   <div class="spacer"></div>
+  <a class="navlink" href="editor.html">Layout editor ↗</a>
   <span class="clock" id="clock">t = 0s</span>
   <button id="runBtn">Pause</button>
   <select id="speedSel" title="Simulation speed">
     <option value="0.5">x0.5</option><option value="1" selected>x1</option>
     <option value="2">x2</option><option value="4">x4</option><option value="8">x8</option>
   </select>
+  <select id="truckSel" title="How often an inbound truck arrives">
+    <option value="0">No inbound trucks</option><option value="120">Truck every 2 min</option>
+    <option value="240">Truck every 4 min</option><option value="360">Truck every 6 min</option>
+  </select>
+  <button id="truckBtn" title="A truck with a full load arrives at the inbound docks now">Truck now</button>
   <label class="switch"><input type="checkbox" id="autoChk" checked> Automatic pick tasks</label>
 </header>
 
@@ -124,8 +193,17 @@
     </div>
   </div>
 
+  <div class="card full alerts">
+    <h2>Alerts <span id="alertCount"></span></h2>
+    <div id="alertList"></div>
+  </div>
+
   <div class="card">
-    <h2>Live map</h2>
+    <div class="mapHead"><h2>Live map</h2>
+      <label>Overlay <select id="heatSel">
+        <option value="">None</option><option value="visits">Traffic heatmap (time robots spent)</option>
+        <option value="waiting">Congestion heatmap (time robots waited)</option></select></label>
+      <span class="heatKey" id="heatKey" hidden>few <i></i> many seconds</span></div>
     <canvas id="map"></canvas>
     <div class="legend" id="legend"></div>
   </div>
@@ -150,7 +228,43 @@
     <div class="card"><h2>Activity</h2><div class="log" id="log"></div></div>
   </div>
 
+  <div class="card full">
+    <div class="chartsHead"><h2>Performance over time</h2>
+      <span class="note">rates over the last 10 minutes · one point every 10 s of simulated time · hover for values</span>
+      <button id="tableBtn" aria-pressed="false">Show as table</button></div>
+    <div class="charts" id="charts"></div>
+  </div>
+
   <div class="roles full" id="roles"></div>
+
+  <div class="card full" id="ordersCard">
+    <div class="ordHead"><h2>Customer orders</h2>
+      <span class="note" style="color:var(--muted);font-size:12px">each order is followed from the moment it arrives until its pallet leaves on a truck</span>
+      <span class="spacer"></span>
+      <label class="fileBtn">Import CSV…<input type="file" id="ordFile" accept=".csv,text/csv"></label>
+      <button id="ordSample" title="Download a small example file to see the columns">Example CSV</button>
+      <a class="navlink" href="/api/orders.csv">Download all orders (CSV)</a></div>
+    <div class="ordTiles" id="ordTiles"></div>
+    <div class="ordStages" id="ordStages"></div>
+    <div class="ordForm">
+      <b style="font-size:13px">New order</b>
+      <input id="ordItems" size="28" placeholder="Items, e.g. SKU-0042 x2, SKU-0107">
+      <input id="ordCust" size="10" placeholder="Customer">
+      <select id="ordPrio"><option>urgent</option><option>high</option><option selected>normal</option><option>low</option></select>
+      <label style="color:var(--muted);font-size:13px">due in <input id="ordDue" type="number" min="1" value="60" style="width:60px"> min</label>
+      <button class="primary" id="ordAdd">Add order</button>
+      <span class="spacer" style="flex:1"></span>
+      <select id="ordFilter"><option value="open">Open orders</option><option value="risk">Due in 10 min</option>
+        <option value="late">Late</option><option value="shipped">Shipped</option><option value="all">All</option></select>
+      <input id="ordSearch" size="16" placeholder="Search id, customer, SKU">
+      <span id="ordCount" style="color:var(--muted);font-size:12px"></span>
+    </div>
+    <div id="ordMsg"></div>
+    <table>
+      <thead><tr><th>Order</th><th>Customer</th><th>Priority</th><th>Items</th><th>Progress</th><th style="text-align:right">Due</th><th style="text-align:right">Pick task</th><th></th></tr></thead>
+      <tbody id="ordRows"></tbody>
+    </table>
+  </div>
 
   <div class="card full">
     <h2>Pick tasks</h2>
@@ -195,9 +309,9 @@ function sizeCanvas() {
   canvas.style.width = cols * cell + "px"; canvas.style.height = rows * cell + "px";
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
-const FLOOR = { ".":"#1a212b", "#":"#5a4430", "=":"#3a4452", "I":"#1d3352", "B":"#16344a", "W":"#2d2a4a", "X":"#3a3320",
+const FLOOR = { ".":"#1a212b", "#":"#5a4430", "=":"#3a4452", "I":"#1d3352", "B":"#16344a", "D":"#4a5566", "W":"#2d2a4a", "X":"#3a3320",
   "Y":"#3a3320", "Z":"#203a2a", "C":"#4a3d16", "u":"#18243a", "k":"#16301f", "r":"#3a2614" };
-const TAG = { I:"IN", B:"BUF", X:"IN▸", Y:"▸OUT", C:"⚡" };
+const TAG = { D:"DOOR", I:"IN", B:"BUF", X:"IN▸", Y:"▸OUT", C:"⚡" };
 function find(ch) { const r = layout.map.findIndex(row => row.includes(ch)); return r < 0 ? null : [r, layout.map[r].indexOf(ch)]; }
 function pallet(c, p, size = .62) {
   if (!p) return;
@@ -216,6 +330,13 @@ function draw() {
   layout.map.forEach((row, r) => [...row].forEach((ch, c) => {
     ctx.fillStyle = FLOOR[ch] || "#1a212b";
     ctx.fillRect(c * cell, r * cell, cell - 1, cell - 1);
+    const role = { u: "putaway", k: "picker", r: "wrap" }[ch];
+    if (role) {  // a parking pocket beside the lane: dashed outline in the robot type's colour, "P"
+      ctx.save(); ctx.setLineDash([3, 2]); ctx.strokeStyle = layout.roles[role].color; ctx.lineWidth = 1.5;
+      ctx.strokeRect(c * cell + 2, r * cell + 2, cell - 5, cell - 5); ctx.restore();
+      ctx.fillStyle = layout.roles[role].color + "aa"; ctx.font = `700 ${cell * .5}px sans-serif`;
+      ctx.fillText("P", c * cell + cell / 2, r * cell + cell / 2);
+    }
     const lane = { ">": 0, "v": 90, "<": 180, "^": 270 }[ch];
     if (lane !== undefined) {  // one-way lane: draw a faint chevron pointing the way to drive
       ctx.save(); ctx.translate(c * cell + cell / 2, r * cell + cell / 2); ctx.rotate(lane * Math.PI / 180);
@@ -224,7 +345,7 @@ function draw() {
       ctx.restore();
     }
     const label = stpName[key([r, c])] || TAG[ch];
-    if (label) { ctx.fillStyle = "#ffffff70"; ctx.font = `600 ${cell * .28}px sans-serif`;
+    if (label && cell >= 18) { ctx.fillStyle = "#ffffff70"; ctx.font = `600 ${cell * .28}px sans-serif`;
       ctx.fillText(label, c * cell + cell / 2, r * cell + cell * .84); }
   }));
   if (!state) return;
@@ -243,6 +364,18 @@ function draw() {
   for (const [c, p] of [...state.docks, ...(state.buffer || []), ...state.prewrap, ...state.postwrap]) pallet(c, p);
   if (find("X")) pallet(find("X"), w.infeed);
   if (find("Y")) pallet(find("Y"), w.outfeed);
+  if (heat) {  // heatmap overlay: one hue, more opaque = more seconds
+    const max = Math.max(1, ...heat.map(h => h[2]));
+    for (const [r, c, n] of heat) {
+      ctx.fillStyle = `rgba(255,107,61,${(0.08 + 0.82 * Math.sqrt(n / max)).toFixed(3)})`;
+      ctx.fillRect(c * cell, r * cell, cell - 1, cell - 1);
+    }
+  }
+  if (focusCell && performance.now() < focusUntil) {  // the cell an alert points at
+    ctx.strokeStyle = "#fbb315"; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.arc(focusCell[1] * cell + cell / 2, focusCell[0] * cell + cell / 2, cell * (1.2 + .3 * Math.sin(performance.now() / 150)), 0, 7);
+    ctx.stroke();
+  }
   for (const r of state.robots) {
     const pts = [[r.y, r.x], ...r.path];
     if (pts.length > 1) {
@@ -273,6 +406,7 @@ function buildRoles() {
           <span class="badge" data-f="badge"></span></div>
         <div class="bat"><i data-f="bar"></i></div>
         <div class="meta"><span data-f="bat"></span><span data-f="carry"></span></div>
+        <div class="meta"><span>Parking spot <b>${r.park}</b></span><span data-f="parked"></span></div>
         <div class="actions">
           <button class="small" data-robot="${r.name}" data-f="pause"></button>
           <button class="small" data-robot="${r.name}" data-action="charge" data-f="charge">Charge</button>
@@ -289,6 +423,7 @@ function updateRobot(r) {
   f("bar").style.width = r.battery + "%";
   f("bar").style.background = r.battery < 30 ? "var(--bad)" : r.battery < 50 ? "var(--warn)" : "var(--good)";
   f("bat").textContent = `Battery ${Math.round(r.battery)}%`;
+  f("parked").textContent = r.x === r.home[1] && r.y === r.home[0] ? "parked" : "";
   f("carry").textContent = r.carrying ? `carrying ${r.carrying.cases} cases${r.carrying.wrapped ? ", wrapped" : ""}` : "empty";
   f("pause").dataset.action = r.paused ? "resume" : "pause"; f("pause").textContent = r.paused ? "Resume" : "Pause";
   f("charge").disabled = f("home").disabled = r.busy || r.state !== "idle";
@@ -319,11 +454,48 @@ $("tasks").addEventListener("click", async e => {
 });
 $("runBtn").onclick = () => api("/api/settings", { running: !state.running });
 $("speedSel").onchange = e => api("/api/settings", { speed: +e.target.value });
+$("truckSel").onchange = e => api("/api/settings", { truck_every: +e.target.value });
+$("truckBtn").onclick = () => api("/api/settings", { truck_now: true });
 $("autoChk").onchange = e => api("/api/settings", { auto: e.target.checked });
 
 // ---------- refresh ----------
+// ---------- alerts and heatmap (Step 6) ----------
+let heat = null, focusCell = null, focusUntil = 0;
+const ICON = { critical: "⛔ Critical", warning: "⚠ Warning", info: "ℹ Info" };
+function renderAlerts() {
+  const list = state.alerts || [], box = $("alertList");
+  $("alertCount").textContent = list.length ? `(${list.length})` : "";
+  const sig = JSON.stringify(list);
+  if (box.dataset.sig === sig) return;  // unchanged: don't rebuild under the mouse
+  box.dataset.sig = sig;
+  box.replaceChildren();
+  if (!list.length) { const ok = document.createElement("div"); ok.className = "ok"; ok.textContent = "✓ All clear: no full staging areas, low batteries, blocked robots or congestion."; box.append(ok); return; }
+  for (const a of list) {
+    const row = document.createElement("div"), lvl = document.createElement("span"), txt = document.createElement("span");
+    row.className = "alert " + a.level; lvl.className = "lvl"; lvl.textContent = ICON[a.level]; txt.textContent = a.text;
+    if (a.cell) { row.dataset.cell = a.cell.join(","); row.title = "Show on the map"; }
+    row.append(lvl, txt); box.append(row);
+  }
+}
+$("alertList").addEventListener("click", e => {
+  const row = e.target.closest("[data-cell]"); if (!row) return;
+  focusCell = row.dataset.cell.split(",").map(Number); focusUntil = performance.now() + 4000;
+  $("map").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+async function pollHeat() {
+  const mode = $("heatSel").value;
+  $("heatKey").hidden = !mode;
+  if (!mode) { heat = null; return; }
+  try { heat = (await (await fetch("/api/heatmap")).json())[mode]; } catch {}
+}
+$("heatSel").onchange = pollHeat;
+setInterval(pollHeat, 3000);
+
 function render() {
+  if (state.layout_file && layout.file && state.layout_file !== layout.file) return location.reload();  // a new layout was loaded
   const s = state.stats;
+  window.__simTime = state.time;  // orders.js uses it for "due in"
+  renderAlerts();
   $("clock").textContent = `t = ${Math.floor(state.time)}s`;
   $("runBtn").textContent = state.running ? "Pause" : "Resume";
   $("autoChk").checked = state.auto;
@@ -335,7 +507,9 @@ function render() {
   $("kStorage").textContent = Math.round(s.storage_used * 100) + "%";
   const full = arr => arr.filter(([, p]) => p).length;
   $("fDocks").textContent = `${full(state.docks)}/${state.docks.length}`;
-  $("fDocksB").textContent = s.inbound_waiting ? `${s.inbound_waiting} waiting on the truck` : "pallets at docks";
+  $("fDocksB").textContent = s.inbound_waiting ? `${s.inbound_waiting} still on the truck`
+    : state.next_truck_in != null ? `next truck in ${Math.max(0, state.next_truck_in)}s` : "pallets at docks";
+  if (document.activeElement !== $("truckSel")) $("truckSel").value = String(state.truck_every);
   $("fBuf").textContent = `${full(state.buffer || [])}/${(state.buffer || []).length}`;
   $("fStore").textContent = state.stock.filter(x => x[2] > 0).length + "/" + state.stock.length;
   $("fPre").textContent = `${full(state.prewrap)}/${state.prewrap.length}`;
@@ -384,5 +558,7 @@ async function poll() {
   poll();
 })();
 </script>
+<script src="charts.js"></script>
+<script src="orders.js"></script>
 </body>
 </html>

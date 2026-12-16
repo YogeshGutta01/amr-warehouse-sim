@@ -101,9 +101,10 @@ app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0d1117);
-scene.fog = new THREE.Fog(0x0d1117, 30, 70);
+const SIZE = Math.max(COLS, ROWS);
+scene.fog = new THREE.Fog(0x0d1117, SIZE * 1.2, SIZE * 3);
 
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, Math.max(200, SIZE * 5));
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI / 2 - 0.05;
@@ -113,7 +114,9 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(-8, 18, 10);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 12, bottom: -12 });
+Object.assign(sun.shadow.camera, { left: -COLS / 2 - 2, right: COLS / 2 + 2, top: ROWS / 2 + 2, bottom: -ROWS / 2 - 2, far: SIZE * 4 });
+sun.position.set(-SIZE * 0.3, SIZE * 0.7, SIZE * 0.4);
+if (SIZE > 40) sun.shadow.mapSize.set(4096, 4096);
 scene.add(sun);
 
 // floor + grid
@@ -133,35 +136,51 @@ const cardboard = new THREE.MeshStandardMaterial({ color: 0xc49a6c, roughness: 0
 const tape = new THREE.MeshStandardMaterial({ color: 0xe8d9b5, roughness: 0.8 });
 const RACK_H = 2.4, LEVELS = [0.15, 0.9, 1.65];
 
+// Racks are drawn with InstancedMesh: one draw call for all posts, one for all
+// shelves and one for all boxes. A 1000-location warehouse has thousands of
+// these parts, and drawing them one by one would make the viewer crawl.
+const rackParts = { post: [], shelf: [], box: [] };
+const tmp = new THREE.Object3D();
+function part(list, x, y, z, sx = 1, sy = 1, sz = 1) {
+  tmp.position.set(x, y, z); tmp.scale.set(sx, sy, sz); tmp.updateMatrix(); list.push(tmp.matrix.clone());
+}
 function addRack(r, c) {
-  const g = new THREE.Group();
-  g.position.set(wx(c), 0, wz(r));
-  const post = new THREE.BoxGeometry(0.06, RACK_H, 0.06);
-  for (const [dx, dz] of [[-.45, -.45], [.45, -.45], [-.45, .45], [.45, .45]]) {
-    const m = new THREE.Mesh(post, steel); m.position.set(dx, RACK_H / 2, dz); m.castShadow = true; g.add(m);
-  }
+  const x = wx(c), z = wz(r);
+  for (const [dx, dz] of [[-.45, -.45], [.45, -.45], [-.45, .45], [.45, .45]])
+    part(rackParts.post, x + dx, RACK_H / 2, z + dz);
   for (const y of LEVELS) {
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.05, 0.96), beam);
-    shelf.position.y = y; shelf.castShadow = shelf.receiveShadow = true; g.add(shelf);
-    // a couple of boxes on each shelf, varied by position so it looks stocked
-    const seed = (r * 31 + c * 17 + y * 10) | 0;
+    part(rackParts.shelf, x, y, z);
+    const seed = (r * 31 + c * 17 + y * 10) | 0;  // a couple of boxes per shelf, varied by position
     const n = 1 + (seed % 2);
     for (let i = 0; i < n; i++) {
       const s = 0.32 + ((seed + i * 7) % 4) * 0.05;
-      const b = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.8, s), cardboard);
-      b.position.set(n === 1 ? 0 : (i ? 0.22 : -0.22), y + 0.025 + s * 0.4, ((seed + i) % 3 - 1) * 0.12);
-      b.castShadow = true; g.add(b);
+      part(rackParts.box, x + (n === 1 ? 0 : (i ? 0.22 : -0.22)), y + 0.025 + s * 0.4,
+           z + ((seed + i) % 3 - 1) * 0.12, s, s * 0.8, s);
     }
   }
-  scene.add(g);
+}
+function buildRacks() {
+  const geo = { post: new THREE.BoxGeometry(0.06, RACK_H, 0.06), shelf: new THREE.BoxGeometry(0.96, 0.05, 0.96),
+                box: new THREE.BoxGeometry(1, 1, 1) };
+  const mat = { post: steel, shelf: beam, box: cardboard };
+  for (const k of Object.keys(rackParts)) {
+    if (!rackParts[k].length) continue;
+    const m = new THREE.InstancedMesh(geo[k], mat[k], rackParts[k].length);
+    rackParts[k].forEach((mx, i) => m.setMatrixAt(i, mx));
+    m.castShadow = m.receiveShadow = true; scene.add(m);
+  }
 }
 
-function addPad(r, c, color, label) {
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.03, 0.92),
-    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, roughness: 0.6 }));
+const padGeo = new THREE.BoxGeometry(0.92, 0.03, 0.92), padMats = {}, labelled = [];
+function addPad(r, c, color, label, textColor = color) {
+  padMats[color] ??= new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, roughness: 0.6 });
+  const pad = new THREE.Mesh(padGeo, padMats[color]);
   pad.position.set(wx(c), 0.015, wz(r)); pad.receiveShadow = true;
   scene.add(pad);
-  const sprite = textSprite(label, color);
+  // in a big warehouse, label one pad per group instead of every pad
+  if (labelled.some(([l, rr, cc]) => l === label && Math.abs(rr - r) + Math.abs(cc - c) < 6)) return;
+  labelled.push([label, r, c]);
+  const sprite = textSprite(label, textColor);
   sprite.position.set(wx(c), 0.9, wz(r));
   scene.add(sprite);
 }
@@ -199,18 +218,26 @@ for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
   else if (ch === "C") addPad(r, c, 0xf2b632, "CHARGE");
   else if (ch in LANE_ANGLE) addLaneArrow(r, c, LANE_ANGLE[ch]);
   else if (ch === "I") addPad(r, c, 0x3478f6, "INBOUND");
+  else if (ch === "D") addPad(r, c, 0x8a96a8, "DOCK DOOR");
   else if (ch === "B") addPad(r, c, 0x2b8fd6, "BUFFER");
   else if (ch === "W") addPad(r, c, 0x9b7bff, "PRE-WRAP");
   else if (ch === "Z") addPad(r, c, 0x2eaa5a, "POST-WRAP");
   else if (ch === "X" || ch === "Y") addConveyor(r, c);
   else if (ch === "=") addConveyor(r, c, true);
   else if ("Suk r".includes(ch) && ch !== " ") {
-    const color = { S: 0x5a6b80, u: 0x3478f6, k: 0x2eaa5a, r: 0xf08c28 }[ch];
+    const color = { S: 0x5a6b80, u: 0x338ced, k: 0x00a888, r: 0xe76624 }[ch];
+    // a parking pocket: a dark bay with a coloured frame, labelled once per group
+    addPad(r, c, 0x1a2230, { u: "PUTAWAY PARKING", k: "PICKER PARKING", r: "WRAP PARKING", S: "PARKING" }[ch], color);
+    const frame = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.46, 4, 1, Math.PI / 4),
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+    frame.rotation.x = -Math.PI / 2; frame.position.set(wx(c), 0.035, wz(r)); scene.add(frame);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32),
       new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(wx(c), 0.01, wz(r)); scene.add(ring);
   }
 }
+
+buildRacks();
 
 // the stretch-wrapper: a conveyor with a ring frame over the middle cells
 function addConveyor(r, c, wrapperBody = false) {

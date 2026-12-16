@@ -6,7 +6,7 @@ We store it as a 2D list so we can ask "what is at (row, col)?".
 """
 import json
 
-BLOCKED = {"#", "="}  # racks, and the wrapper machine (Step 4)
+BLOCKED = {"#", "=", "D"}  # D: truck dock door in the wall (Step 5)  # racks, and the wrapper machine (Step 4)
 # Stations and parking spots: a robot may drive INTO one when it is the goal,
 # but never through one (a pallet or a parked robot may be standing there).
 NO_THROUGH = set("PCSIBWXYZukr")

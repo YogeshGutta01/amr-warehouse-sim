@@ -2,6 +2,7 @@
 
 ![lanes on the dashboard map](step5-lanes.png)
 ![3D view](step5-3d.jpg)
+![dashboard with a truck unloading](step5-dashboard.jpg)
 
 Real AMRs don't drive in squares. They follow **lanes** painted (or programmed) on the floor, round their corners, and when a robot ahead is stopped, they **swing out and pass** it.
 
@@ -55,6 +56,42 @@ point(u) = (1-u)² · start  +  2u(1-u) · corner  +  u² · end      u from 0 t
 ```
 
 A lane change is two quick curves, an S-bend, and a U-turn is two curves back to back. The dashboard and the 3D viewer both use `pose`.
+
+## A bigger fleet: 9 putaway, 9 pickers, 2 wrap robots
+`layouts/two-way.json` now parks 9 `u` and 9 `k` robots, has 10 chargers and 6 pre-wrap STPs. The buffer `B` sits in the middle of the racks, and the outer aisles have two lanes too, so every aisle runs north/south or east/west in both directions.
+
+**Inbound trucks.** Pallets used to arrive one at a time every 90 s, and 9 putaway robots cleared each one instantly, so the docks always showed 0. Now a **truck** brings 10 pallets every 4 minutes (`truck_every_s`, `pallets_per_truck`). The docks fill, and the putaway robots work through the load together. Change the truck rate, or send a truck right now, from the dashboard header.
+
+**Stock turns over.** Inbound must roughly match what picking uses up, or storage fills and the buffer and docks back up. With `cases_per_pallet: 8`, storage settles at about 80% full.
+
+**Bottlenecks.** More pickers don't always mean more orders. A picker only starts a task if there will be a free pre-wrap STP for its pallet (back-pressure). The single wrapper (20 s per pallet) then limits output to about 130 pallets an hour. Try `wrap_seconds: 10` to see the pickers speed up: finding the slowest step is the core skill of warehouse design.
+
+## A big warehouse: `make_layout.py`
+Drawing a 66 x 63 map by hand is no fun, so `python make_layout.py` writes `layouts/big.json` from a few numbers at the top of the file:
+
+| Setting | Value |
+| --- | --- |
+| storage locations (rack faces) | 1000 |
+| buffer spots, in the middle | 300 |
+| truck dock doors `D` | 20 |
+| inbound pallet locations `I` | 50 |
+| pre-wrap STPs / post-wrap STPs | 20 / 10 |
+
+Putaway and picker robots park in **bays in the middle of the aisles**: in the middle rack row, rack cells become parking bays, so a parked robot sits beside the lane, not in it, and is never far from its next job. Wrap robots and the chargers stay on the bottom wall.
+
+The dashboard and `record.py` now use this layout. Trips are much longer here, so its robots have bigger batteries (`battery_per_cell`). The 3D viewer draws all the racks with **instancing**: one draw call for thousands of identical shelves, instead of one each.
+
+![big dashboard](step5-big-dashboard.jpg)
+![big 3D view](step5-big-3d.jpg)
+
+## KPI charts on the dashboard
+Under the map, **Performance over time** shows five live charts: orders per hour, robot utilization by type, average battery by type, wrapper throughput and how full each staging area is. Hover a chart for exact values, or press **Show as table**.
+
+How it works: `KPIHistory` in `dashboard.py` checks every simulated second which robots have a job, and every 10 seconds stores one point (rates are measured over the last 10 minutes). The browser fetches `/api/history` and `dashboard/charts.js` draws the lines on a plain `<canvas>`, with no chart library.
+
+Reading them: when **wrap** utilization sits near 100% while pre-wrap STPs fill up, the wrap robots are your bottleneck. When the **buffer** line climbs, storage is full.
+
+![KPI charts](step5-charts.jpg)
 
 ## Things to try
 1. Set `WRONG_WAY_COST` in `layout.py` to 10. Robots now prefer to wait behind a stopped picker. Watch `avg pick task time` go up.

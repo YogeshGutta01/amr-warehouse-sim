@@ -17,7 +17,7 @@ from ops import OpsSimulation
 
 DT = 0.05  # simulation step, seconds
 SAMPLE_EVERY = 2  # save one frame every 2 steps = 10 frames per second
-LAYOUT = "layouts/two-way.json"
+LAYOUT = "layouts/big.json"
 
 
 def pallet_code(p):
