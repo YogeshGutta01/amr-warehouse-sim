@@ -1,6 +1,8 @@
 # Step 1: Warehouse layout and a single robot
 
-![screenshot](screenshot.png)
+> The code for this step is saved at the git tag `step-1`. To see it: `git checkout step-1` (and `git checkout main` to come back). The main branch now has Step 2.
+
+![screenshot](step1.png)
 
 ## Run it
 ```

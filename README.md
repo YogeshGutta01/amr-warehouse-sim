@@ -2,14 +2,16 @@
 
 A small, step-by-step Python simulator for autonomous mobile robots (AMRs) in a warehouse. It is built in stages, each adding one fleet-management idea.
 
-![screenshot](screenshot.png)
+![screenshot](lessons/step2.png)
 
-## Current stage: Step 1, one robot and A* path planning
+## Current stage: Step 2, the fleet manager
 
-- A grid warehouse loaded from `warehouse.json` (aisles, racks, pick stations, chargers)
-- A* shortest-path planning on the grid
-- Smooth, time-stepped robot motion along the planned path
-- A pygame window: the robot tours stations, and you can click any free cell to send it there
+- Four robots and a steady stream of pick orders
+- Task allocation: each order goes to the nearest free robot that has enough battery for the whole trip
+- Traffic control with cell reservations, so robots can never collide
+- Deadlock breaking: blocked robots re-plan around each other
+- Batteries that drain while driving, and chargers robots visit when low
+- Live stats: orders done, orders per minute, average order time
 
 ## Run it
 
@@ -18,18 +20,35 @@ pip install -r requirements.txt
 python main.py
 ```
 
+Click a light cell to add an order, **space** to pause, **up / down** to change speed.
+
+Check the fleet without a window (no collisions, no deadlocks, no flat batteries):
+
+```bash
+python test_sim.py
+```
+
 ## Files
 
 | File | What it does |
 | --- | --- |
-| `warehouse.json` | The layout as data (`.` aisle, `#` rack, `P` pick, `C` charger, `S` start) |
+| `warehouse.json` | The layout as data (`.` aisle, `#` rack, `P` pick station, `C` charger, `S` robot home) |
 | `layout.py` | Loads the grid and answers "is this cell free?" and "where can I move?" |
-| `pathfinding.py` | A* search with a Manhattan-distance heuristic |
-| `robot.py` | A robot that follows its path at a set speed |
-| `main.py` | The simulation loop and drawing |
-| `LESSON.md` | Notes and exercises for this step |
+| `pathfinding.py` | A* search with a Manhattan-distance heuristic, optionally avoiding cells |
+| `robot.py` | A robot that reserves cells before driving into them, with a battery |
+| `traffic.py` | Cell reservations: one robot per cell |
+| `sim.py` | The fleet manager: orders, allocation, charging, deadlock breaking |
+| `main.py` | Draws the simulation with pygame |
+| `test_sim.py` | Runs the fleet headless and checks it behaves |
+| `lessons/` | A beginner lesson and exercises for each step |
+
+## Lessons
+
+- [Step 1: warehouse layout and a single robot](lessons/step1.md) (code at tag `step-1`)
+- [Step 2: the fleet manager](lessons/step2.md)
 
 ## Roadmap
 
 - [x] Step 1: warehouse layout and a single robot
-- [ ] Step 2: multiple robots, an order stream, task allocation and collision avoidance
+- [x] Step 2: many robots, orders, task allocation, traffic control, battery and charging
+- [ ] Step 3: space-time planning and comparing layouts by throughput

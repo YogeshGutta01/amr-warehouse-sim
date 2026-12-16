@@ -13,8 +13,12 @@ def manhattan(a, b):
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
-def astar(warehouse, start, goal):
-    """Return a list of cells from start to goal, or None if unreachable."""
+def astar(warehouse, start, goal, avoid=()):
+    """Return a list of cells from start to goal, or None if unreachable.
+
+    avoid: extra cells to treat as blocked (Step 2 uses it to plan around
+    other robots). The goal itself is never avoided.
+    """
     open_heap = [(manhattan(start, goal), 0, start)]  # (f, g, cell)
     came_from = {start: None}
     best_g = {start: 0}
@@ -30,6 +34,8 @@ def astar(warehouse, start, goal):
         if g > best_g[cell]:
             continue  # stale heap entry, a better route was found already
         for nxt in warehouse.neighbors(cell):
+            if nxt in avoid and nxt != goal:
+                continue
             new_g = g + 1
             if new_g < best_g.get(nxt, float("inf")):
                 best_g[nxt] = new_g

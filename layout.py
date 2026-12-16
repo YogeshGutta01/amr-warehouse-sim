@@ -40,3 +40,18 @@ class Warehouse:
             nxt = (r + dr, c + dc)
             if self.in_bounds(nxt) and self.is_free(nxt):
                 yield nxt
+
+    @property
+    def rack_faces(self):
+        """Aisle cells right next to a rack: where a robot stops to pick an item."""
+        faces = []
+        for r in range(self.rows):
+            for c in range(self.cols):
+                if self.grid[r][c] != ".":
+                    continue
+                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nb = (r + dr, c + dc)
+                    if self.in_bounds(nb) and self.grid[nb[0]][nb[1]] in BLOCKED:
+                        faces.append((r, c))
+                        break
+        return faces
