@@ -22,6 +22,15 @@ python main.py
 
 Click a light cell to add an order, **space** to pause, **up / down** to change speed.
 
+### 3D view
+
+Record a run, then open the 3D viewer in your browser (it plays the recording, with 3D / Top / Front / Side / Follow cameras; drag to orbit, scroll to zoom):
+
+```bash
+python record.py
+open viewer/index.html
+```
+
 Check the fleet without a window (no collisions, no deadlocks, no flat batteries):
 
 ```bash
@@ -39,6 +48,8 @@ python test_sim.py
 | `traffic.py` | Cell reservations: one robot per cell |
 | `sim.py` | The fleet manager: orders, allocation, charging, deadlock breaking |
 | `main.py` | Draws the simulation with pygame |
+| `record.py` | Runs the fleet and saves every robot's position to `viewer/replay.js` |
+| `viewer/index.html` | 3D replay viewer (three.js in the browser) |
 | `test_sim.py` | Runs the fleet headless and checks it behaves |
 | `lessons/` | A beginner lesson and exercises for each step |
 
