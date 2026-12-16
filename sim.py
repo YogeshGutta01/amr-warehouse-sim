@@ -1,4 +1,5 @@
-"""Step 2: the fleet manager.  (Step 3 adds manual tasks and robot commands.)
+"""Step 2: the fleet manager.  (Step 3 adds manual tasks and robot commands.
+Step 4 adds a second, smarter planner: see `send` and spacetime.py.)
 
 This file has no drawing, so it can run fast in tests. main.py draws it.
 
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 
 from pathfinding import astar
 from robot import BATTERY_PER_CELL, Robot
+from spacetime import ReservationTable, plan
 from traffic import Traffic
 
 ROBOT_COLORS = [(40, 80, 200), (200, 60, 60), (130, 60, 180), (20, 140, 140),
@@ -22,9 +24,12 @@ ROBOT_COLORS = [(40, 80, 200), (200, 60, 60), (130, 60, 180), (20, 140, 140),
 LOAD_TIME = 1.0  # seconds to pick up or drop off
 LOW_BATTERY = 30.0  # below this, an idle robot goes to charge
 RESERVE = 15.0  # % a robot must still have left when it reaches a charger
+TRAFFIC_MARGIN = 1.5  # plan battery for 50% more driving than the shortest route
 CHARGE_RATE = 8.0  # % per second on a charger
 MAX_DETOUR = 8  # extra cells a blocked robot will drive to get around a robot
 GIVE_UP_WAITING = 5.0  # after this many seconds stuck, accept any detour
+PLANNERS = ("cooperative", "reactive")  # Step 4 default, Step 2 behaviour
+HOLD_TICKS = 3  # after arriving, keep the goal cell reserved this many ticks (loading)
 
 
 @dataclass
@@ -51,18 +56,23 @@ class Order:
 
 
 class Simulation:
-    def __init__(self, warehouse, n_robots=None, order_interval=6.0, seed=1):
+    def __init__(self, warehouse, n_robots=None, order_interval="layout", seed=1,
+                 planner="cooperative"):
+        if planner not in PLANNERS:
+            raise ValueError(f"planner must be one of {PLANNERS}")
+        self.planner = planner
+        self.table = ReservationTable()  # space-time reservations (cooperative planner)
         self.wh = warehouse
         self.rng = random.Random(seed)
         self.traffic = Traffic()
-        homes = warehouse.cells_of["S"][:n_robots]
-        self.robots = [Robot(f"AMR-{i + 1}", cell, ROBOT_COLORS[i % len(ROBOT_COLORS)])
-                       for i, cell in enumerate(homes)]
+        self.robots = self.make_robots(warehouse, n_robots)
         for robot in self.robots:
             self.traffic.reserve(robot, robot.at)
         self.pickups = warehouse.rack_faces
         self.chargers = warehouse.cells_of.get("C", [])
         self.charger_user = {}  # charger cell -> robot using or heading to it
+        if order_interval == "layout":  # one order every 60 / orders_per_minute seconds
+            order_interval = 60 / warehouse.orders_per_minute
         self.order_interval = order_interval
         self.waiting = deque()  # orders not yet given to a robot
         self.active = []
@@ -71,6 +81,11 @@ class Simulation:
         self.next_order_at = 0.0
         self.next_id = 1
         self.charges = 0
+
+    def make_robots(self, warehouse, n_robots=None):
+        homes = warehouse.cells_of["S"][:n_robots]
+        return [Robot(f"AMR-{i + 1}", cell, ROBOT_COLORS[i % len(ROBOT_COLORS)])
+                for i, cell in enumerate(homes)]
 
     # 1. orders ------------------------------------------------------------
     def add_order(self, pickup=None, drop=None, robot=None, urgent=False):
@@ -123,7 +138,7 @@ class Simulation:
                 to_pickup = self.route_len(robot.next or robot.at, order.pickup)
                 if to_pickup is None:
                     continue
-                need = (to_pickup + job + to_charger + 1) * BATTERY_PER_CELL + RESERVE
+                need = (to_pickup + job + to_charger + 1) * BATTERY_PER_CELL * TRAFFIC_MARGIN + RESERVE
                 if robot.battery < need:
                     continue
                 if best is None or to_pickup < best_len:
@@ -135,7 +150,37 @@ class Simulation:
             order.robot = best.name
             best.order = order
             best.state = "to_pickup"
-            best.go_to(self.wh, order.pickup)
+            self.send(best, order.pickup)
+
+    # planning: how a robot gets its route ---------------------------------
+    @property
+    def tick(self):
+        """Space-time planning counts time in ticks: one tick = time to drive one cell."""
+        return int(self.time * self.robots[0].speed + 1e-9)
+
+    def send(self, robot, goal, extra_avoid=()):
+        """Give a robot a route to goal. Returns False if there is none.
+
+        reactive (Step 2): plan as if alone; traffic.py makes it wait if blocked.
+        cooperative (Step 4): plan in space AND time around the routes other
+        robots have already booked in the reservation table, then book ours.
+        """
+        if self.planner == "reactive":
+            return robot.go_to(self.wh, goal, avoid=extra_avoid)
+        start = robot.next or robot.at
+        start_tick = self.tick + (1 if robot.next else 0)
+        # robots standing still (parked, loading, charging) are treated as walls
+        parked = {r.at for r in self.robots if r is not robot and r.arrived}
+        path = plan(self.wh, self.table, robot, start, goal, start_tick,
+                    avoid=parked | set(extra_avoid))
+        if path is None:  # nothing fits in time: fall back to a plain route
+            self.table.clear(robot)
+            return robot.go_to(self.wh, goal, avoid=extra_avoid)
+        self.table.reserve(robot, path, start_tick, hold=HOLD_TICKS)
+        robot.path = path[1:]
+        robot.waited = 0.0
+        robot.hold = 0.0
+        return True
 
     # 3. battery -----------------------------------------------------------
     # manager commands (from the dashboard) ----------------------------------
@@ -154,7 +199,7 @@ class Simulation:
                 return f"{robot.name} going to charge"
             return "no charger free right now"
         if action == "home":
-            robot.go_to(self.wh, robot.home)
+            self.send(robot, robot.home)
             return f"{robot.name} going home"
         return f"unknown action {action}"
 
@@ -164,7 +209,7 @@ class Simulation:
             return False
         here = robot.next or robot.at
         charger = min(free, key=lambda c: abs(c[0] - here[0]) + abs(c[1] - here[1]))
-        if robot.go_to(self.wh, charger):
+        if self.send(robot, charger):
             self.charger_user[charger] = robot
             robot.state = "to_charger"
             return True
@@ -181,7 +226,7 @@ class Simulation:
             if robot.battery < LOW_BATTERY and self.send_to_charger(robot):
                 pass  # on its way to charge
             elif robot.arrived and robot.at != robot.home:
-                robot.go_to(self.wh, robot.home)
+                self.send(robot, robot.home)
         elif robot.state == "to_pickup" and robot.arrived:
             robot.state, robot.timer = "loading", LOAD_TIME
         elif robot.state == "loading":
@@ -189,7 +234,7 @@ class Simulation:
             if robot.timer <= 0:
                 robot.order.picked = self.time
                 robot.state = "to_drop"
-                robot.go_to(self.wh, robot.order.drop)
+                self.send(robot, robot.order.drop)
         elif robot.state == "to_drop" and robot.arrived:
             robot.state, robot.timer = "unloading", LOAD_TIME
         elif robot.state == "unloading":
@@ -220,6 +265,11 @@ class Simulation:
         route it can find.
         """
         if robot.path and robot.next is None and robot.waited > robot.patience:
+            if self.planner == "cooperative":
+                # someone is off schedule: re-plan from now, around robots where they stand
+                self.send(robot, robot.goal, extra_avoid=self.traffic.held_by_others(robot))
+                robot.patience = self.rng.uniform(0.5, 2.0)
+                return
             detour = astar(self.wh, robot.at, robot.goal,
                            avoid=self.traffic.held_by_others(robot))
             limit = MAX_DETOUR if robot.stuck < GIVE_UP_WAITING else float("inf")
@@ -235,6 +285,8 @@ class Simulation:
             self.add_order()
             self.next_order_at += self.order_interval
         self.assign_orders()
+        if self.tick % 20 == 0:
+            self.table.forget_before(self.tick - 1)
         for robot in self.robots:
             if robot.paused:  # stopped by the manager: holds its cell, does nothing
                 continue
@@ -252,5 +304,7 @@ class Simulation:
             "active": len(self.active),
             "avg_order_s": sum(times) / len(times) if times else 0.0,
             "charges": self.charges,
+            "wait_s": sum(r.total_wait for r in self.robots),
+            "distance": sum(r.distance for r in self.robots),
             "per_min": len(self.done) / self.time * 60 if self.time else 0.0,
         }

@@ -6,6 +6,7 @@ Step 2 adds:
     robots can never be in the same cell (see traffic.py)
   - a battery that drains as it drives and refills at a charger
   - a task state ("idle", "to_pickup", "charging", ...) used by the fleet manager
+Step 4: a path may repeat a cell, meaning "wait here one tick" (see spacetime.py).
 """
 import math
 
@@ -34,6 +35,8 @@ class Robot:
         self.stuck = 0.0  # seconds blocked in total since we last moved
         self.patience = 1.0  # how long to wait before planning around the block
         self.paused = False  # set by the manager from the dashboard
+        self.hold = 0.0  # time spent so far on a planned wait
+        self.total_wait = 0.0  # seconds blocked by other robots, ever (for stats)
 
     @property
     def cell(self):
@@ -61,29 +64,46 @@ class Robot:
         return True
 
     def update(self, dt, traffic):
+        """Drive for dt seconds. Time left over after reaching a cell is used
+        for the next cell, so a robot covers exactly speed * dt cells (Step 4's
+        planner relies on robots keeping to its timetable)."""
         self.battery = max(0.0, self.battery - BATTERY_IDLE_PER_S * dt)
-        if self.next is None:
-            if not self.path:
-                return
-            if not traffic.reserve(self, self.path[0]):
-                self.waited += dt  # someone is there: wait
-                self.stuck += dt
-                return
-            self.next = self.path.pop(0)
-            self.waited = 0.0
-            self.stuck = 0.0
+        budget = dt
+        while budget > 1e-9:
+            if self.next is None:
+                if not self.path:
+                    return
+                if self.path[0] == self.at:  # a planned "wait here one tick" (Step 4)
+                    need = 1 / self.speed - self.hold
+                    if budget < need:
+                        self.hold += budget
+                        return
+                    budget -= need
+                    self.hold = 0.0
+                    self.path.pop(0)
+                    continue
+                if not traffic.reserve(self, self.path[0]):
+                    self.waited += budget  # someone is there: wait
+                    self.stuck += budget
+                    self.total_wait += budget
+                    return
+                self.next = self.path.pop(0)
+                self.waited = 0.0
+                self.stuck = 0.0
 
-        ty, tx = self.next
-        dx, dy = tx - self.x, ty - self.y
-        dist = math.hypot(dx, dy)
-        step = self.speed * dt
-        if dist <= step:  # arrived in the next cell: free the one behind us
-            self.x, self.y = float(tx), float(ty)
-            self.distance += dist
-            traffic.release(self, self.at)
-            self.at, self.next = self.next, None
-        else:
-            self.x += dx / dist * step
-            self.y += dy / dist * step
+            ty, tx = self.next
+            dx, dy = tx - self.x, ty - self.y
+            dist = math.hypot(dx, dy)
+            if dist <= self.speed * budget:  # reach the next cell: free the one behind us
+                self.x, self.y = float(tx), float(ty)
+                traffic.release(self, self.at)
+                self.at, self.next = self.next, None
+                budget -= dist / self.speed
+                step = dist
+            else:
+                step = self.speed * budget
+                self.x += dx / dist * step
+                self.y += dy / dist * step
+                budget = 0.0
             self.distance += step
-        self.battery = max(0.0, self.battery - BATTERY_PER_CELL * min(dist, step))
+            self.battery = max(0.0, self.battery - BATTERY_PER_CELL * step)

@@ -1,0 +1,54 @@
+{
+  "name": "Distribution centre: putaway, picking, wrapping",
+  "cell_size_m": 1.0,
+  "legend": {
+    ".": "aisle",
+    "#": "rack (storage locations are the aisle cells next to it)",
+    "I": "inbound dock: pallets arrive here",
+    "B": "buffer: inbound pallets wait here when storage is full",
+    "W": "pre-wrap STP (staging point)",
+    "X": "wrapper infeed",
+    "=": "wrapper machine (blocked)",
+    "Y": "wrapper outfeed",
+    "Z": "post-wrap STP: wrapped pallets wait for the truck",
+    "C": "charger",
+    "u": "putaway robot parking (one robot per u)",
+    "k": "picker robot parking (one robot per k)",
+    "r": "wrap robot parking (one robot per r)"
+  },
+  "operations": {
+    "inbound_pallet_every_s": 90,
+    "pick_task_every_s": 30,
+    "orders_per_task": [
+      2,
+      4
+    ],
+    "stops_per_task": [
+      3,
+      6
+    ],
+    "pick_seconds": 3,
+    "handle_seconds": 2,
+    "wrap_seconds": 20,
+    "ship_after_s": 60,
+    "initial_fill": 0.6,
+    "cases_per_pallet": 40,
+    "opportunity_charge_below": 50
+  },
+  "map": [
+    "................................",
+    ".BB.##..##..##..##..##..........",
+    "I...##..##..##..##..##..W......Z",
+    "I...##..##..##..##..##..W......Z",
+    "................................",
+    ".BB.##..##..##..##..##..W......Z",
+    "I...##..##..##..##..##..W......Z",
+    "I...##..##..##..##..##..........",
+    "................................",
+    ".BB.##..##..##..##..##...X===Y..",
+    "I...##..##..##..##..##.........Z",
+    ".BB.##..##..##..##..##.........Z",
+    "................................",
+    ".uuu.CC..kkkk..CC........rr..C.."
+  ]
+}

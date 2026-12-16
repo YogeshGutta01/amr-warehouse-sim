@@ -43,8 +43,55 @@ def test_manager_controls():
     print("manager controls: pin, pause/resume, urgent, cancel all work")
 
 
+def test_three_roles(minutes=20, seed=1):
+    """Step 4: putaway, picker and wrap robots keep pallets flowing, safely."""
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/three-roles.json"), seed=seed)
+    pinned = sim.add_pick_task(n_orders=2, robot="PICK-3", urgent=True)
+    gap, stuck, battery = float("inf"), 0.0, 100.0
+    while sim.time < minutes * 60:
+        sim.step(0.05)
+        for i, a in enumerate(sim.robots):
+            stuck, battery = max(stuck, a.stuck), min(battery, a.battery)
+            for b in sim.robots[i + 1:]:
+                gap = min(gap, math.hypot(a.x - b.x, a.y - b.y))
+    s = sim.stats()
+    print(f"three roles, seed {seed}: {s['stored']} put away, {s['orders_picked']} orders picked "
+          f"({s['tasks_done']} tasks, avg {s['avg_task_s']:.0f}s), {s['wrapped']} wrapped, "
+          f"{s['shipped']} shipped; closest robots {gap:.2f}, longest stuck {stuck:.1f}s, "
+          f"lowest battery {battery:.0f}%")
+    assert gap >= 0.99, "two robots got closer than one cell"
+    assert stuck < 20, "a robot was stuck for 20 s"
+    assert battery > 0, "a robot ran its battery flat"
+    assert s["stored"] > 0 and s["wrapped"] > 0 and s["shipped"] > 0, "a stage of the flow never ran"
+    assert pinned.robot == "PICK-3" and pinned.done, "pinned task was not done by PICK-3"
+    assert all(v >= 0 for v in sim.stock.values()), "stock went negative"
+    assert all(sim.reserved[loc] <= sim.stock[loc] for loc in sim.stock), "promised more than we have"
+
+
+def test_buffer():
+    """Storage starts full: inbound pallets go to the buffer, then on to storage
+    as soon as picking empties a location."""
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/three-roles.json"), initial_fill=1.0,
+                        cases_per_pallet=8, inbound_pallet_every_s=20)
+    most = 0
+    while sim.time < 15 * 60:
+        sim.step(0.05)
+        most = max(most, sim.stats()["in_buffer"])
+    s = sim.stats()
+    print(f"buffer: {s['buffered']} pallets parked in the buffer (up to {most} at once), "
+          f"{s['stored']} reached storage later")
+    assert s["buffered"] > 0, "nothing went to the buffer even though storage was full"
+    assert s["stored"] > 0, "buffered pallets never moved on to storage"
+    assert most <= len(sim.buffer), "more pallets in the buffer than buffer spots"
+
+
 if __name__ == "__main__":
     test_manager_controls()
+    test_buffer()
+    for seed in (1, 2):
+        test_three_roles(seed=seed)
     for seed in (1, 2, 3):
         sim, gap, wait, battery = run(seed=seed)
         s = sim.stats()

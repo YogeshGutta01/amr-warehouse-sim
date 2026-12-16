@@ -6,7 +6,10 @@ We store it as a 2D list so we can ask "what is at (row, col)?".
 """
 import json
 
-BLOCKED = {"#"}
+BLOCKED = {"#", "="}  # racks, and the wrapper machine (Step 4)
+# Stations and parking spots: a robot may drive INTO one when it is the goal,
+# but never through one (a pallet or a parked robot may be standing there).
+NO_THROUGH = set("PCSIBWXYZukr")
 
 
 class Warehouse:
@@ -14,16 +17,23 @@ class Warehouse:
         with open(path) as f:
             data = json.load(f)
         self.name = data["name"]
+        self.path = path
+        # Step 4: a layout can say how busy the warehouse is
+        self.orders_per_minute = data.get("orders_per_minute", 10)
+        self.operations = data.get("operations", {})  # Step 4 (ops.py) settings
         self.grid = [list(row) for row in data["map"]]
         self.rows = len(self.grid)
         self.cols = len(self.grid[0])
         # Remember where the special cells are, so we can send robots there.
+        self.no_through = set()
         self.cells_of = {}
         for r, row in enumerate(self.grid):
             if len(row) != self.cols:
                 raise ValueError(f"row {r} has {len(row)} cells, expected {self.cols}")
             for c, ch in enumerate(row):
                 self.cells_of.setdefault(ch, []).append((r, c))
+                if ch in NO_THROUGH:
+                    self.no_through.add((r, c))
 
     def in_bounds(self, cell):
         r, c = cell
@@ -51,7 +61,7 @@ class Warehouse:
                     continue
                 for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                     nb = (r + dr, c + dc)
-                    if self.in_bounds(nb) and self.grid[nb[0]][nb[1]] in BLOCKED:
+                    if self.in_bounds(nb) and self.grid[nb[0]][nb[1]] == "#":
                         faces.append((r, c))
                         break
         return faces

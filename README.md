@@ -2,26 +2,22 @@
 
 A small, step-by-step Python simulator for autonomous mobile robots (AMRs) in a warehouse. It is built in stages, each adding one fleet-management idea.
 
-![dashboard](lessons/step3-dashboard.jpg)
+![dashboard](lessons/step4-dashboard.jpg)
 
-## Current stage: Step 3, the fleet manager dashboard
+![3D view](lessons/step4-3d.jpg)
 
-- A live web dashboard: create tasks, assign them to a specific robot or auto-assign, mark them urgent, cancel them
-- Robot commands: pause, resume, charge, go home
-- Live map, robot status and battery, task table, activity log, tasks per minute
+## Current stage: Step 4, three kinds of robot
 
-From Step 2:
+A distribution centre flow: **putaway** robots move pallets from inbound docks to storage, **picker** robots pick multi-order tasks across storage and drop pallets on pre-wrap staging points (STPs), and **wrap** robots feed the stretch-wrapper and move wrapped pallets to post-wrap STPs for the truck.
 
-- Four robots and a steady stream of pick orders
-- Task allocation: each order goes to the nearest free robot that has enough battery for the whole trip
-- Traffic control with cell reservations, so robots can never collide
-- Deadlock breaking: blocked robots re-plan around each other
-- Batteries that drain while driving, and chargers robots visit when low
-- Live stats: orders done, orders per minute, average order time
+- Live fleet manager dashboard: pallet flow, robots by role, pick tasks (create, pin to a picker, urgent, cancel), robot commands
+- 3D replay viewer with racks, docks, STPs, the wrapper and pallets
+- Space-time ("cooperative") planning: robots book their routes in advance, so they avoid gridlock
+- `compare.py` to compare layouts and planners by throughput
 
 ## Run it
 
-Fleet manager dashboard (no installs needed):
+Fleet manager dashboard, three-role warehouse (no installs needed):
 
 ```bash
 python dashboard.py
@@ -38,7 +34,7 @@ Click a light cell to add an order, **space** to pause, **up / down** to change 
 
 ### 3D view
 
-Record a run, then open the 3D viewer in your browser (it plays the recording, with 3D / Top / Front / Side / Follow cameras; drag to orbit, scroll to zoom):
+Record a run of the three-role warehouse, then open the 3D viewer in your browser (it plays the recording, with 3D / Top / Front / Side / Follow cameras; drag to orbit, scroll to zoom):
 
 ```bash
 python record.py
@@ -61,6 +57,10 @@ python test_sim.py
 | `robot.py` | A robot that reserves cells before driving into them, with a battery |
 | `traffic.py` | Cell reservations: one robot per cell |
 | `sim.py` | The fleet manager: orders, allocation, charging, deadlock breaking |
+| `layouts/three-roles.json` | The distribution centre: docks, storage, STPs, wrapper, robot parking, and all timings |
+| `ops.py` | The three robot roles, jobs as lists of stops, the wrapper and trucks |
+| `spacetime.py` | Space-time A* and the reservation table (cooperative planning) |
+| `compare.py` | Runs layouts × planners on the same orders and prints a comparison |
 | `dashboard.py` | Web server: runs the fleet and serves the dashboard API |
 | `dashboard/index.html` | The manager dashboard in the browser |
 | `main.py` | Draws the simulation with pygame |
@@ -74,10 +74,12 @@ python test_sim.py
 - [Step 1: warehouse layout and a single robot](lessons/step1.md) (code at tag `step-1`)
 - [Step 2: the fleet manager](lessons/step2.md)
 - [Step 3: the fleet manager dashboard](lessons/step3.md)
+- [Step 4: three kinds of robot](lessons/step4.md)
 
 ## Roadmap
 
 - [x] Step 1: warehouse layout and a single robot
 - [x] Step 2: many robots, orders, task allocation, traffic control, battery and charging
 - [x] Step 3: fleet manager dashboard
-- [ ] Step 4: space-time planning and a layout editor
+- [x] Step 4: putaway, picker and wrap robots; space-time planning
+- [ ] Step 5: layout editor, or a four-way shuttle system

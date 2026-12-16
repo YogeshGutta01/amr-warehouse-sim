@@ -8,6 +8,7 @@
   :root {
     --bg:#0d1117; --panel:#151b23; --panel2:#1c2530; --line:#2a3442; --text:#e6edf3;
     --muted:#8b98a8; --accent:#3fc1c9; --good:#4caf50; --warn:#f2b632; --bad:#e5534b;
+    --putaway:#3478f6; --picker:#2eaa5a; --wrap:#f08c28;
   }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text);
@@ -21,64 +22,68 @@
   button, select { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:7px;
     padding:6px 12px; font:inherit; cursor:pointer; }
   button:hover:not(:disabled) { border-color:var(--accent); }
-  button:disabled { opacity:.45; cursor:default; }
+  button:disabled { opacity:.4; cursor:default; }
   button.primary { background:var(--accent); color:#071014; border-color:var(--accent); font-weight:600; }
-  button.small { padding:3px 9px; font-size:12px; }
+  button.small { padding:3px 8px; font-size:12px; white-space:nowrap; }
   label.switch { display:flex; align-items:center; gap:6px; color:var(--muted); cursor:pointer; user-select:none; }
-  main { display:grid; grid-template-columns: minmax(0, 1fr) 340px; gap:16px; padding:16px 20px; }
+  main { display:grid; grid-template-columns: minmax(0, 1fr) 330px; gap:16px; padding:16px 20px; }
+  .full { grid-column:1 / -1; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
-  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:0 0 10px; font-weight:600; }
-  .kpis { grid-column:1 / -1; display:grid; grid-template-columns:repeat(5, 1fr); gap:12px; }
-  .kpi .v { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  .kpis { display:grid; grid-template-columns:repeat(7, 1fr); gap:12px; }
+  .kpi .v { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; }
   .kpi .l { color:var(--muted); font-size:12px; }
-  #mapWrap { position:relative; }
-  canvas { width:100%; display:block; border-radius:8px; cursor:crosshair; }
+  .flow { display:flex; align-items:stretch; gap:6px; }
+  .stage { flex:1; background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:8px 10px; min-width:0; }
+  .stage .n { font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .stage .t { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; }
+  .stage .b { font-size:12px; color:var(--muted); }
+  .arrow { align-self:center; font-size:12px; text-align:center; line-height:1.2; }
+  .arrow b { display:block; font-size:16px; }
+  canvas { width:100%; display:block; border-radius:8px; }
   .legend { display:flex; gap:14px; flex-wrap:wrap; color:var(--muted); font-size:12px; margin-top:8px; }
   .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
-  .form label { display:block; color:var(--muted); font-size:12px; margin:10px 0 4px; }
-  .form select, .form .pickrow { width:100%; }
-  .pickrow { display:flex; gap:6px; }
-  .pickbox { flex:1; background:var(--panel2); border:1px dashed var(--line); border-radius:7px; padding:6px 10px; }
-  .pickbox.set { border-style:solid; border-color:var(--accent); }
-  .form .row2 { display:flex; align-items:center; justify-content:space-between; margin-top:12px; }
-  #formMsg { font-size:12px; min-height:18px; margin-top:8px; }
   .side { display:flex; flex-direction:column; gap:16px; }
-  .robots { grid-column:1 / -1; display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; }
+  .form label { display:block; color:var(--muted); font-size:12px; margin:10px 0 4px; }
+  .form select { width:100%; }
+  .form .row2 { display:flex; align-items:center; justify-content:space-between; margin-top:12px; gap:8px; }
+  #formMsg { font-size:12px; min-height:18px; margin-top:8px; }
+  .roles { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; }
+  .role h2 { display:flex; align-items:center; gap:8px; }
+  .role h2 i { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .role .desc { color:var(--muted); font-size:12px; margin:-4px 0 10px; }
+  .robot { background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:9px 11px; margin-bottom:8px; }
   .robot .top { display:flex; align-items:center; gap:8px; }
-  .robot .dot { width:12px; height:12px; border-radius:50%; }
+  .robot .dot { width:10px; height:10px; border-radius:50%; }
   .robot .name { font-weight:600; }
-  .badge { font-size:11px; padding:2px 8px; border-radius:20px; background:var(--panel2); color:var(--muted);
-    border:1px solid var(--line); margin-left:auto; white-space:nowrap; }
+  .badge { font-size:11px; padding:2px 8px; border-radius:20px; background:var(--panel); color:var(--muted);
+    border:1px solid var(--line); margin-left:auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:60%; }
   .badge.busy { color:var(--accent); border-color:#245a5e; }
   .badge.charge { color:var(--warn); border-color:#5e4b1d; }
   .badge.paused { color:var(--bad); border-color:#5e2624; }
-  .bat { height:6px; background:var(--panel2); border-radius:3px; overflow:hidden; margin:10px 0 4px; }
+  .bat { height:5px; background:var(--panel); border-radius:3px; overflow:hidden; margin:8px 0 4px; }
   .bat i { display:block; height:100%; }
   .robot .meta { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; }
-  .robot .actions { display:grid; grid-template-columns:repeat(4, auto); gap:6px; margin-top:10px; }
-  .robot .actions button { white-space:nowrap; padding:3px 6px; }
-  .bottom { grid-column:1 / -1; display:grid; grid-template-columns: minmax(0, 1fr) 340px; gap:16px; }
+  .robot .actions { display:flex; gap:5px; margin-top:8px; flex-wrap:wrap; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
   th { text-align:left; color:var(--muted); font-weight:500; padding:6px 8px; border-bottom:1px solid var(--line); }
   td { padding:6px 8px; border-bottom:1px solid #1d2530; font-variant-numeric:tabular-nums; }
   .st { font-size:11px; padding:2px 8px; border-radius:20px; border:1px solid var(--line); }
-  .st.waiting { color:var(--warn); } .st.assigned { color:var(--accent); }
+  .st.waiting { color:var(--warn); } .st.picking { color:var(--accent); }
   .st.delivering { color:#a78bfa; } .st.done { color:var(--good); }
-  .log { max-height:300px; overflow:auto; font-size:13px; }
+  .prog { display:inline-block; width:60px; height:5px; background:var(--panel2); border-radius:3px; vertical-align:middle; margin-right:6px; overflow:hidden; }
+  .prog i { display:block; height:100%; background:var(--picker); }
+  .log { max-height:330px; overflow:auto; font-size:13px; }
   .log div { padding:4px 0; border-bottom:1px solid #1d2530; }
   .log span { color:var(--muted); font-variant-numeric:tabular-nums; margin-right:8px; }
-  #offline { display:none; position:fixed; inset:0; background:rgba(13,17,23,.92); z-index:10;
-    place-items:center; text-align:center; }
+  #offline { display:none; position:fixed; inset:0; background:rgba(13,17,23,.92); z-index:10; place-items:center; text-align:center; }
   code { background:var(--panel2); padding:2px 6px; border-radius:4px; }
-  @media (max-width: 900px) { main, .bottom { grid-template-columns:1fr; } .kpis { grid-template-columns:repeat(2,1fr); } }
+  @media (max-width: 1100px) { main { grid-template-columns:1fr; } .kpis { grid-template-columns:repeat(4,1fr); } .roles { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 <header>
-  <div>
-    <h1>Fleet Manager</h1>
-    <div class="sub" id="whName">connecting…</div>
-  </div>
+  <div><h1>Fleet Manager</h1><div class="sub" id="whName">connecting…</div></div>
   <div class="spacer"></div>
   <span class="clock" id="clock">t = 0s</span>
   <button id="runBtn">Pause</button>
@@ -86,74 +91,73 @@
     <option value="0.5">x0.5</option><option value="1" selected>x1</option>
     <option value="2">x2</option><option value="4">x4</option><option value="8">x8</option>
   </select>
-  <label class="switch"><input type="checkbox" id="autoChk" checked> Automatic orders</label>
+  <label class="switch"><input type="checkbox" id="autoChk" checked> Automatic pick tasks</label>
 </header>
 
 <main>
-  <div class="kpis">
-    <div class="card kpi"><div class="v" id="kDone">0</div><div class="l">Tasks delivered</div></div>
-    <div class="card kpi"><div class="v" id="kRate">0.0</div><div class="l">Tasks per minute</div></div>
-    <div class="card kpi"><div class="v" id="kAvg">–</div><div class="l">Average task time</div></div>
-    <div class="card kpi"><div class="v" id="kWait">0</div><div class="l">Tasks waiting</div></div>
-    <div class="card kpi"><div class="v" id="kBat">–</div><div class="l">Average battery</div></div>
+  <div class="kpis full">
+    <div class="card kpi"><div class="v" id="kOrders">0</div><div class="l">Orders picked</div></div>
+    <div class="card kpi"><div class="v" id="kRate">0</div><div class="l">Orders per hour</div></div>
+    <div class="card kpi"><div class="v" id="kAvg">–</div><div class="l">Avg pick task time</div></div>
+    <div class="card kpi"><div class="v" id="kWait">0</div><div class="l">Pick tasks waiting</div></div>
+    <div class="card kpi"><div class="v" id="kWrapped">0</div><div class="l">Pallets wrapped</div></div>
+    <div class="card kpi"><div class="v" id="kShipped">0</div><div class="l">Pallets shipped</div></div>
+    <div class="card kpi"><div class="v" id="kStorage">–</div><div class="l">Storage used</div></div>
   </div>
 
-  <div class="card" id="mapWrap">
+  <div class="card full">
+    <h2>Pallet flow</h2>
+    <div class="flow">
+      <div class="stage"><div class="t">Inbound docks</div><div class="n" id="fDocks">0</div><div class="b" id="fDocksB"></div></div>
+      <div class="arrow" style="color:var(--putaway)"><b>→</b>putaway</div>
+      <div class="stage"><div class="t">Buffer</div><div class="n" id="fBuf">0</div><div class="b">used when storage is full</div></div>
+      <div class="arrow" style="color:var(--putaway)"><b>→</b>putaway</div>
+      <div class="stage"><div class="t">Storage</div><div class="n" id="fStore">0</div><div class="b">locations with stock</div></div>
+      <div class="arrow" style="color:var(--picker)"><b>→</b>picker</div>
+      <div class="stage"><div class="t">Pre-wrap STP</div><div class="n" id="fPre">0</div><div class="b">pallets waiting to wrap</div></div>
+      <div class="arrow" style="color:var(--wrap)"><b>→</b>wrap bot</div>
+      <div class="stage"><div class="t">Wrapper</div><div class="n" id="fWrap">idle</div><div class="b" id="fWrapB"></div></div>
+      <div class="arrow" style="color:var(--wrap)"><b>→</b>wrap bot</div>
+      <div class="stage"><div class="t">Post-wrap STP</div><div class="n" id="fPost">0</div><div class="b">waiting for truck</div></div>
+      <div class="arrow" style="color:var(--muted)"><b>→</b>truck</div>
+      <div class="stage"><div class="t">Shipped</div><div class="n" id="fShip">0</div><div class="b">pallets</div></div>
+    </div>
+  </div>
+
+  <div class="card">
     <h2>Live map</h2>
     <canvas id="map"></canvas>
-    <div class="legend">
-      <span><i style="background:#7a5a3c"></i>Rack</span>
-      <span><i style="background:#4caf50"></i>Pick station (drop-off)</span>
-      <span><i style="background:#f2b632"></i>Charger</span>
-      <span><i style="border:2px solid #b6f542"></i>Task waiting</span>
-      <span>Click a cell next to a rack to choose a pickup</span>
-    </div>
+    <div class="legend" id="legend"></div>
   </div>
 
   <div class="side">
     <div class="card form">
-      <h2>New task</h2>
-      <label>Pick up from</label>
-      <div class="pickrow">
-        <div class="pickbox" id="pickupBox">Random rack</div>
-        <button class="small" id="clearPickup" title="Use a random rack">✕</button>
-      </div>
-      <label>Deliver to</label>
-      <select id="dropSel"></select>
-      <label>Robot</label>
+      <h2>New pick task</h2>
+      <div style="color:var(--muted);font-size:12px">A pick task groups customer orders onto one pallet. The system chooses storage locations that have the stock.</div>
+      <label>Customer orders in this task</label>
+      <select id="ordersSel">
+        <option value="">Random (2 to 4)</option>
+        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option>
+      </select>
+      <label>Picker robot</label>
       <select id="robotSel"></select>
       <div class="row2">
-        <label class="switch" style="margin:0"><input type="checkbox" id="urgentChk"> Urgent (front of queue)</label>
-        <button class="primary" id="createBtn">Create task</button>
+        <label class="switch" style="margin:0"><input type="checkbox" id="urgentChk"> Urgent</label>
+        <button class="primary" id="createBtn">Create pick task</button>
       </div>
       <div id="formMsg"></div>
     </div>
-    <div class="card">
-      <h2>Activity</h2>
-      <div class="log" id="log"></div>
-    </div>
+    <div class="card"><h2>Activity</h2><div class="log" id="log"></div></div>
   </div>
 
-  <div class="robots" id="robots"></div>
+  <div class="roles full" id="roles"></div>
 
-  <div class="bottom">
-    <div class="card">
-      <h2>Tasks</h2>
-      <table>
-        <thead><tr><th>#</th><th>Status</th><th>Pickup</th><th>Drop-off</th><th>Robot</th><th>Age</th><th></th></tr></thead>
-        <tbody id="tasks"></tbody>
-      </table>
-    </div>
-    <div class="card">
-      <h2>How tasks get assigned</h2>
-      <p style="color:var(--muted);margin:0;font-size:13px">
-        <b style="color:var(--text)">Auto-assign</b>: the oldest waiting task goes to the nearest idle robot that has
-        enough battery to finish it and still reach a charger.<br><br>
-        <b style="color:var(--text)">Pinned</b> (📌): you chose the robot. The task waits until that robot is idle,
-        even if others are free.<br><br>
-        <b style="color:var(--text)">Urgent</b>: jumps to the front of the queue.
-      </p>
-    </div>
+  <div class="card full">
+    <h2>Pick tasks</h2>
+    <table>
+      <thead><tr><th>#</th><th>Status</th><th>Orders</th><th>Progress</th><th>Cases</th><th>Robot</th><th>Pre-wrap STP</th><th>Age</th><th></th></tr></thead>
+      <tbody id="tasks"></tbody>
+    </table>
   </div>
 </main>
 
@@ -162,9 +166,12 @@
 
 <script>
 const $ = id => document.getElementById(id);
-let layout = null, state = null, pickup = null, hover = null;
-const STATE_TEXT = { idle:"idle", to_pickup:"to pickup", loading:"picking", to_drop:"delivering",
-  unloading:"dropping off", to_charger:"to charger", charging:"charging" };
+let layout = null, state = null;
+const ROLE_INFO = {
+  putaway: ["Putaway robots", "Move whole pallets from an inbound dock to an empty storage location, or to the buffer when storage is full."],
+  picker:  ["Picker robots", "Visit every storage location on a pick task, then drop the pallet on a pre-wrap STP."],
+  wrap:    ["Wrap robots", "Pre-wrap STP → wrapper infeed, then wrapper outfeed → post-wrap STP."],
+};
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} :
@@ -173,191 +180,198 @@ async function api(path, body) {
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 }
-
-// ---------- names for cells ----------
-const dropName = c => "P" + (layout.drops.findIndex(d => d[0] === c[0] && d[1] === c[1]) + 1);
-const cellName = c => `row ${c[0]}, col ${c[1]}`;
+function msg(text, bad) { $("formMsg").textContent = text; $("formMsg").style.color = bad ? "var(--bad)" : "var(--good)"; }
+const key = c => c[0] + "," + c[1];
+const stpName = {};
 
 // ---------- map ----------
 const canvas = $("map"), ctx = canvas.getContext("2d");
-let cell = 30;
+let cell = 24;
 function sizeCanvas() {
   const cols = layout.map[0].length, rows = layout.map.length;
-  const w = canvas.parentElement.clientWidth - 32;
-  cell = Math.floor(w / cols);
+  cell = Math.floor((canvas.parentElement.clientWidth - 32) / cols);
   const dpr = devicePixelRatio || 1;
   canvas.width = cols * cell * dpr; canvas.height = rows * cell * dpr;
   canvas.style.width = cols * cell + "px"; canvas.style.height = rows * cell + "px";
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
-const isPickup = c => layout.pickups.some(p => p[0] === c[0] && p[1] === c[1]);
-const cellAt = e => {
-  const r = canvas.getBoundingClientRect();
-  return [Math.floor((e.clientY - r.top) / cell), Math.floor((e.clientX - r.left) / cell)];
-};
-canvas.addEventListener("mousemove", e => { const c = cellAt(e); hover = isPickup(c) ? c : null; });
-canvas.addEventListener("mouseleave", () => hover = null);
-canvas.addEventListener("click", e => {
-  const c = cellAt(e);
-  if (!isPickup(c)) { msg("Pick a light cell right next to a rack.", true); return; }
-  pickup = c; showPickup(); msg("");
-});
-
+const FLOOR = { ".":"#1a212b", "#":"#5a4430", "=":"#3a4452", "I":"#1d3352", "B":"#16344a", "W":"#2d2a4a", "X":"#3a3320",
+  "Y":"#3a3320", "Z":"#203a2a", "C":"#4a3d16", "u":"#18243a", "k":"#16301f", "r":"#3a2614" };
+const TAG = { I:"IN", B:"BUF", X:"IN▸", Y:"▸OUT", C:"⚡" };
+function find(ch) { const r = layout.map.findIndex(row => row.includes(ch)); return r < 0 ? null : [r, layout.map[r].indexOf(ch)]; }
+function pallet(c, p, size = .62) {
+  if (!p) return;
+  const s = cell * size, x = c[1] * cell + (cell - s) / 2, y = c[0] * cell + (cell - s) / 2;
+  ctx.fillStyle = p.kind === "inbound" ? "#c49a6c" : "#e0c08f"; ctx.fillRect(x, y, s, s);
+  if (p.wrapped) {
+    ctx.strokeStyle = "#cfe8ff"; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, s - 2, s - 2);
+    ctx.beginPath(); ctx.moveTo(x, y + s * .35); ctx.lineTo(x + s, y + s * .35);
+    ctx.moveTo(x, y + s * .7); ctx.lineTo(x + s, y + s * .7); ctx.stroke();
+  }
+}
 function draw() {
   if (!layout) return;
-  ctx.fillStyle = "#0f141b";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const C = { ".":"#1a212b", "#":"#7a5a3c", "P":"#2f6b33", "C":"#7a6122", "S":"#1f2a38" };
+  ctx.fillStyle = "#0f141b"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
   layout.map.forEach((row, r) => [...row].forEach((ch, c) => {
-    ctx.fillStyle = C[ch] || "#1a212b";
+    ctx.fillStyle = FLOOR[ch] || "#1a212b";
     ctx.fillRect(c * cell, r * cell, cell - 1, cell - 1);
-    if (ch === "P" || ch === "C") {
-      ctx.fillStyle = ch === "P" ? "#8fe39a" : "#ffd36b";
-      ctx.font = `600 ${cell * .38}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(ch === "P" ? dropName([r, c]) : "⚡", c * cell + cell / 2, r * cell + cell / 2);
-    }
+    const label = stpName[key([r, c])] || TAG[ch];
+    if (label) { ctx.fillStyle = "#ffffff70"; ctx.font = `600 ${cell * .28}px sans-serif`;
+      ctx.fillText(label, c * cell + cell / 2, r * cell + cell * .84); }
   }));
-  const ring = (c, color, w = 2) => { ctx.strokeStyle = color; ctx.lineWidth = w;
-    ctx.strokeRect(c[1] * cell + 4, c[0] * cell + 4, cell - 9, cell - 9); };
-  if (hover) ring(hover, "#ffffff55");
-  if (state) {
-    for (const o of state.orders) if (o.status === "waiting") ring(o.pickup, "#b6f542");
-    for (const r of state.robots) {
-      const order = state.orders.find(o => o.id === r.order);
-      if (order && order.status === "assigned") ring(order.pickup, r.color, 3);
-      const pts = [[r.y, r.x], ...r.path];
-      if (pts.length > 1) {
-        ctx.strokeStyle = r.color; ctx.lineWidth = 3; ctx.globalAlpha = .8; ctx.beginPath();
-        pts.forEach(([y, x], i) => ctx[i ? "lineTo" : "moveTo"](x * cell + cell / 2, y * cell + cell / 2));
-        ctx.stroke(); ctx.globalAlpha = 1;
-      }
-    }
-    for (const r of state.robots) {
-      const x = r.x * cell + cell / 2, y = r.y * cell + cell / 2;
-      ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(x, y, cell * .36, 0, Math.PI * 2); ctx.fill();
-      if (r.paused) { ctx.strokeStyle = "#e5534b"; ctx.lineWidth = 3; ctx.stroke(); }
-      if (r.state === "to_drop" || r.state === "unloading") {
-        ctx.fillStyle = "#e8c98f"; const s = cell * .28; ctx.fillRect(x - s / 2, y - s / 2, s, s);
-      }
-      ctx.fillStyle = "#fff"; ctx.font = `600 ${cell * .3}px sans-serif`; ctx.textAlign = "center";
-      ctx.fillText(r.name.replace("AMR-", ""), x, y - cell * .5);
+  if (!state) return;
+  const w = state.wrapper, wStart = find("=");
+  if (wStart) {
+    const len = layout.map[wStart[0]].split("=").length - 1, [wr, xs] = wStart;
+    ctx.fillStyle = "#4a5668"; ctx.fillRect(xs * cell, wr * cell + cell * .3, len * cell - 1, cell * .4);
+    if (w.wrapping) { ctx.fillStyle = "#9fd3ff"; ctx.fillRect(xs * cell, wr * cell + cell * .3, len * cell * w.progress, cell * .4); }
+    ctx.fillStyle = "#fff"; ctx.font = `600 ${cell * .3}px sans-serif`;
+    ctx.fillText(w.wrapping ? `WRAPPING ${Math.round(w.progress * 100)}%` : "WRAPPER", (xs + len / 2) * cell, wr * cell - cell * .3);
+  }
+  for (const [r, c, f] of state.stock) {  // stock bar at each storage location
+    ctx.fillStyle = f > 0 ? "#b08a5c" : "#2a3442";
+    ctx.fillRect(c * cell + 3, r * cell + cell - 6, (cell - 7) * Math.max(f, .08), 3);
+  }
+  for (const [c, p] of [...state.docks, ...(state.buffer || []), ...state.prewrap, ...state.postwrap]) pallet(c, p);
+  if (find("X")) pallet(find("X"), w.infeed);
+  if (find("Y")) pallet(find("Y"), w.outfeed);
+  for (const r of state.robots) {
+    const pts = [[r.y, r.x], ...r.path];
+    if (pts.length > 1) {
+      ctx.strokeStyle = r.color; ctx.lineWidth = 2.5; ctx.globalAlpha = .75; ctx.beginPath();
+      pts.forEach(([y, x], i) => ctx[i ? "lineTo" : "moveTo"](x * cell + cell / 2, y * cell + cell / 2));
+      ctx.stroke(); ctx.globalAlpha = 1;
     }
   }
-  if (pickup) ring(pickup, "#3fc1c9", 3);
+  for (const r of state.robots) {
+    const x = r.x * cell + cell / 2, y = r.y * cell + cell / 2;
+    ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(x, y, cell * .4, 0, Math.PI * 2); ctx.fill();
+    if (r.paused) { ctx.strokeStyle = "#e5534b"; ctx.lineWidth = 3; ctx.stroke(); }
+    if (r.carrying) pallet([r.y, r.x], r.carrying, .42);
+    const [p, n] = r.name.split("-");
+    ctx.fillStyle = "#fff"; ctx.font = `700 ${cell * .3}px sans-serif`;
+    ctx.fillText(p[0] + p[1] + n, x, y - cell * .62);
+  }
 }
-
-// ---------- task form ----------
-function msg(text, bad) { $("formMsg").textContent = text; $("formMsg").style.color = bad ? "var(--bad)" : "var(--good)"; }
-function showPickup() {
-  $("pickupBox").textContent = pickup ? cellName(pickup) : "Random rack (or click the map)";
-  $("pickupBox").classList.toggle("set", !!pickup);
-}
-$("clearPickup").onclick = () => { pickup = null; showPickup(); };
-$("createBtn").onclick = async () => {
-  try {
-    const o = await api("/api/orders", { pickup, drop: JSON.parse($("dropSel").value || "null"),
-      robot: $("robotSel").value || null, urgent: $("urgentChk").checked });
-    msg(`Task #${o.id} created` + (o.requested ? `, pinned to ${o.requested}` : ", auto-assign"));
-    pickup = null; showPickup(); $("urgentChk").checked = false;
-  } catch (e) { msg(e.message, true); }
-};
-
-// ---------- header controls ----------
-$("runBtn").onclick = () => api("/api/settings", { running: !state.running });
-$("speedSel").onchange = e => api("/api/settings", { speed: +e.target.value });
-$("autoChk").onchange = e => api("/api/settings", { auto: e.target.checked });
 
 // ---------- robots ----------
-// Cards are built once, then only their text is updated, so buttons never
-// disappear under your mouse while you click them.
-function buildRobotCards(robots) {
-  $("robots").innerHTML = robots.map((r, n) => `<div class="card robot" id="rb${n}">
-    <div class="top"><span class="dot" style="background:${r.color}"></span><span class="name">${r.name}</span>
-      <span class="badge" data-f="badge"></span></div>
-    <div class="bat"><i data-f="bar"></i></div>
-    <div class="meta"><span data-f="bat"></span><span data-f="task"></span></div>
-    <div class="meta"><span data-f="done"></span><span data-f="dist"></span></div>
-    <div class="actions">
-      <button class="small" data-robot="${r.name}" data-f="pause"></button>
-      <button class="small" data-robot="${r.name}" data-action="charge" data-f="charge">Charge</button>
-      <button class="small" data-robot="${r.name}" data-action="home" data-f="home">Go home</button>
-      <button class="small" data-assign="${r.name}">Assign task</button>
-    </div></div>`).join("");
+function buildRoles() {
+  $("roles").innerHTML = Object.keys(ROLE_INFO).map(role => {
+    const bots = state.robots.filter(r => r.role === role);
+    return `<div class="card role"><h2><i style="background:${layout.roles[role].color}"></i>${ROLE_INFO[role][0]} (${bots.length})</h2>
+      <div class="desc">${ROLE_INFO[role][1]}</div>
+      ${bots.map(r => `<div class="robot" id="rb-${r.name}">
+        <div class="top"><span class="dot" style="background:${r.color}"></span><span class="name">${r.name}</span>
+          <span class="badge" data-f="badge"></span></div>
+        <div class="bat"><i data-f="bar"></i></div>
+        <div class="meta"><span data-f="bat"></span><span data-f="carry"></span></div>
+        <div class="actions">
+          <button class="small" data-robot="${r.name}" data-f="pause"></button>
+          <button class="small" data-robot="${r.name}" data-action="charge" data-f="charge">Charge</button>
+          <button class="small" data-robot="${r.name}" data-action="home" data-f="home">Park</button>
+          ${role === "picker" ? `<button class="small" data-assign="${r.name}">Give task</button>` : ""}
+        </div></div>`).join("")}</div>`;
+  }).join("");
 }
-function updateRobotCard(r, n) {
-  const el = $("rb" + n), f = name => el.querySelector(`[data-f="${name}"]`);
-  const cls = r.paused ? "paused" : r.state.includes("charg") ? "charge" : r.state !== "idle" ? "busy" : "";
-  f("badge").className = "badge " + cls;
-  f("badge").textContent = r.paused ? "paused" : STATE_TEXT[r.state] || r.state;
+function updateRobot(r) {
+  const el = $("rb-" + r.name); if (!el) return;
+  const f = n => el.querySelector(`[data-f="${n}"]`);
+  const cls = r.paused ? "paused" : r.state.includes("charg") ? "charge" : r.busy ? "busy" : "";
+  f("badge").className = "badge " + cls; f("badge").textContent = r.paused ? "paused" : r.label;
   f("bar").style.width = r.battery + "%";
   f("bar").style.background = r.battery < 30 ? "var(--bad)" : r.battery < 50 ? "var(--warn)" : "var(--good)";
   f("bat").textContent = `Battery ${Math.round(r.battery)}%`;
-  f("task").textContent = r.order ? "Task #" + r.order : "No task";
-  f("done").textContent = `${r.done} delivered`;
-  f("dist").textContent = `${Math.round(r.distance)} m driven`;
-  f("pause").dataset.action = r.paused ? "resume" : "pause";
-  f("pause").textContent = r.paused ? "Resume" : "Pause";
-  f("charge").disabled = f("home").disabled = r.state !== "idle";
+  f("carry").textContent = r.carrying ? `carrying ${r.carrying.cases} cases${r.carrying.wrapped ? ", wrapped" : ""}` : "empty";
+  f("pause").dataset.action = r.paused ? "resume" : "pause"; f("pause").textContent = r.paused ? "Resume" : "Pause";
+  f("charge").disabled = f("home").disabled = r.busy || r.state !== "idle";
 }
-$("robots").addEventListener("click", async e => {
+$("roles").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.assign) {
     $("robotSel").value = b.dataset.assign;
-    msg(`Robot set to ${b.dataset.assign}. Choose a pickup and press Create task.`);
+    msg(`${b.dataset.assign} selected. Press Create pick task.`);
     $("createBtn").scrollIntoView({ block:"center", behavior:"smooth" }); return;
   }
-  try { const r = await api("/api/command", { robot: b.dataset.robot, action: b.dataset.action }); msg(r.message); }
+  try { msg((await api("/api/command", { robot: b.dataset.robot, action: b.dataset.action })).message); }
   catch (err) { msg(err.message, true); }
 });
 
-// ---------- tasks ----------
+// ---------- tasks and controls ----------
+$("createBtn").onclick = async () => {
+  try {
+    const t = await api("/api/tasks", { orders: $("ordersSel").value ? +$("ordersSel").value : null,
+      robot: $("robotSel").value || null, urgent: $("urgentChk").checked });
+    msg(`Pick task #${t.id}: ${t.orders.length} orders, ${t.stops} stops, ${t.cases} cases` + (t.requested ? `, for ${t.requested}` : ""));
+    $("urgentChk").checked = false;
+  } catch (e) { msg(e.message, true); }
+};
 $("tasks").addEventListener("click", async e => {
   const b = e.target.closest("button[data-cancel]"); if (!b) return;
   try { await api("/api/cancel", { id: +b.dataset.cancel }); } catch (err) { msg(err.message, true); }
 });
+$("runBtn").onclick = () => api("/api/settings", { running: !state.running });
+$("speedSel").onchange = e => api("/api/settings", { speed: +e.target.value });
+$("autoChk").onchange = e => api("/api/settings", { auto: e.target.checked });
 
-// ---------- refresh loop ----------
+// ---------- refresh ----------
 function render() {
   const s = state.stats;
   $("clock").textContent = `t = ${Math.floor(state.time)}s`;
   $("runBtn").textContent = state.running ? "Pause" : "Resume";
   $("autoChk").checked = state.auto;
-  $("kDone").textContent = s.done;
-  $("kRate").textContent = s.per_min.toFixed(1);
-  $("kAvg").textContent = s.done ? s.avg_order_s.toFixed(0) + "s" : "–";
-  $("kWait").textContent = s.waiting;
-  $("kBat").textContent = Math.round(state.robots.reduce((a, r) => a + r.battery, 0) / state.robots.length) + "%";
-  state.robots.forEach(updateRobotCard);
-  $("tasks").innerHTML = state.orders.map(o => `<tr>
-    <td>${o.id}${o.urgent ? " ⚡" : ""}</td><td><span class="st ${o.status}">${o.status}</span></td>
-    <td>${cellName(o.pickup)}</td><td>${dropName(o.drop)}</td>
-    <td>${o.robot || (o.requested ? "" : "<span style='color:var(--muted)'>auto</span>")}${o.requested ? " 📌" + (o.robot ? "" : " " + o.requested) : ""}</td>
-    <td>${Math.round(o.age)}s</td>
-    <td>${o.status === "waiting" ? `<button class="small" data-cancel="${o.id}">Cancel</button>` : ""}</td></tr>`).join("")
-    || `<tr><td colspan="7" style="color:var(--muted)">No tasks yet</td></tr>`;
+  $("kOrders").textContent = s.orders_picked;
+  $("kRate").textContent = Math.round(s.orders_per_hour);
+  $("kAvg").textContent = s.tasks_done ? Math.round(s.avg_task_s) + "s" : "–";
+  $("kWait").textContent = s.tasks_waiting;
+  $("kWrapped").textContent = s.wrapped; $("kShipped").textContent = s.shipped;
+  $("kStorage").textContent = Math.round(s.storage_used * 100) + "%";
+  const full = arr => arr.filter(([, p]) => p).length;
+  $("fDocks").textContent = `${full(state.docks)}/${state.docks.length}`;
+  $("fDocksB").textContent = s.inbound_waiting ? `${s.inbound_waiting} waiting on the truck` : "pallets at docks";
+  $("fBuf").textContent = `${full(state.buffer || [])}/${(state.buffer || []).length}`;
+  $("fStore").textContent = state.stock.filter(x => x[2] > 0).length + "/" + state.stock.length;
+  $("fPre").textContent = `${full(state.prewrap)}/${state.prewrap.length}`;
+  const w = state.wrapper;
+  $("fWrap").textContent = w.wrapping ? Math.round(w.progress * 100) + "%" : "idle";
+  $("fWrapB").textContent = `infeed ${w.infeed ? "●" : "○"}   outfeed ${w.outfeed ? "●" : "○"}`;
+  $("fPost").textContent = `${full(state.postwrap)}/${state.postwrap.length}`;
+  $("fShip").textContent = s.shipped;
+  state.robots.forEach(updateRobot);
+  $("tasks").innerHTML = state.tasks.map(t => `<tr>
+    <td>${t.id}${t.urgent ? " ⚡" : ""}</td><td><span class="st ${t.status}">${t.status}</span></td>
+    <td>${t.orders.map(o => "#" + o).join(", ")}</td>
+    <td><span class="prog"><i style="width:${t.picked / t.stops * 100}%"></i></span>${t.picked}/${t.stops} stops</td>
+    <td>${t.cases}</td>
+    <td>${t.robot || (t.requested ? "📌 " + t.requested : "<span style='color:var(--muted)'>auto</span>")}</td>
+    <td>${t.stp ? stpName[key(t.stp)] : "–"}</td><td>${Math.round(t.age)}s</td>
+    <td>${t.status === "waiting" ? `<button class="small" data-cancel="${t.id}">Cancel</button>` : ""}</td></tr>`).join("")
+    || `<tr><td colspan="9" style="color:var(--muted)">No pick tasks yet</td></tr>`;
   $("log").innerHTML = state.log.map(l => `<div><span>${Math.floor(l.t)}s</span>${l.text}</div>`).join("");
 }
-
 async function poll() {
-  try {
-    state = await api("/api/state");
-    $("offline").style.display = "none";
-    render();
-  } catch { $("offline").style.display = "grid"; }
+  try { state = await api("/api/state"); $("offline").style.display = "none"; render(); }
+  catch { $("offline").style.display = "grid"; }
   setTimeout(poll, 200);
 }
-
 (async function start() {
-  try { layout = await api("/api/layout"); }
+  try { layout = await api("/api/layout"); state = await api("/api/state"); }
   catch { $("offline").style.display = "grid"; setTimeout(start, 1000); return; }
   $("whName").textContent = layout.name;
-  $("dropSel").innerHTML = `<option value="">Any pick station</option>` +
-    layout.drops.map(d => `<option value='${JSON.stringify(d)}'>${dropName(d)}</option>`).join("");
-  const first = await api("/api/state");
-  $("robotSel").innerHTML = `<option value="">Auto-assign (nearest free robot)</option>` +
-    first.robots.map(r => `<option>${r.name}</option>`).join("");
-  buildRobotCards(first.robots);
-  showPickup(); sizeCanvas(); addEventListener("resize", sizeCanvas);
+  let w = 0, z = 0;
+  layout.map.forEach((row, r) => [...row].forEach((ch, c) => {
+    if (ch === "W") stpName[key([r, c])] = "PRE" + (++w);
+    if (ch === "Z") stpName[key([r, c])] = "POST" + (++z);
+  }));
+  $("robotSel").innerHTML = `<option value="">Auto-assign (nearest free picker)</option>` +
+    layout.pickers.map(n => `<option>${n}</option>`).join("");
+  $("legend").innerHTML = Object.entries(layout.roles).map(([k, v]) =>
+      `<span><i style="background:${v.color};border-radius:50%"></i>${ROLE_INFO[k][0]}</span>`).join("") +
+    `<span><i style="background:#1d3352"></i>IN inbound dock</span><span><i style="background:#16344a"></i>BUF buffer</span><span><i style="background:#5a4430"></i>Rack (bar under = stock)</span>
+     <span><i style="background:#2d2a4a"></i>PRE pre-wrap STP</span><span><i style="background:#4a5668"></i>Wrapper</span>
+     <span><i style="background:#203a2a"></i>POST post-wrap STP</span><span><i style="background:#4a3d16"></i>Charger</span>
+     <span><i style="background:#e0c08f"></i>Pallet (striped = wrapped)</span>`;
+  buildRoles(); sizeCanvas(); addEventListener("resize", sizeCanvas);
   (function frame() { draw(); requestAnimationFrame(frame); })();
   poll();
 })();

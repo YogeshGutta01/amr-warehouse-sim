@@ -34,7 +34,7 @@ def astar(warehouse, start, goal, avoid=()):
         if g > best_g[cell]:
             continue  # stale heap entry, a better route was found already
         for nxt in warehouse.neighbors(cell):
-            if nxt in avoid and nxt != goal:
+            if (nxt in avoid or nxt in warehouse.no_through) and nxt != goal:
                 continue
             new_g = g + 1
             if new_g < best_g.get(nxt, float("inf")):

@@ -1,0 +1,24 @@
+{
+  "name": "Tall rack blocks, one cross aisle",
+  "cell_size_m": 1.0,
+  "orders_per_minute": 24,
+  "legend": {
+    ".": "aisle (robots can drive here)",
+    "#": "rack (blocked)",
+    "P": "pick station",
+    "C": "charger",
+    "S": "robot home / parking spot (one robot per S)"
+  },
+  "map": [
+    "S...................",
+    "S...##.##.##.##.##..",
+    "S...##.##.##.##.##..",
+    "S...##.##.##.##.##..",
+    "S...##.##.##.##.##..",
+    "S...##.##.##.##.##..",
+    "S...##.##.##.##.##..",
+    "S...##.##.##.##.##..",
+    "....................",
+    "C......P.....P.....C"
+  ]
+}

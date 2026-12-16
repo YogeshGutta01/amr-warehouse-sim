@@ -58,4 +58,4 @@ The server also **checks every request** before acting on it: a pickup must be n
 4. Make a robot's card turn red when its battery is below 20%.
 
 ## Next: Step 4
-Smarter planning: robots that plan in space *and* time, so they avoid each other in advance instead of reacting, plus a layout editor to design and compare warehouses.
+Three kinds of robot (putaway, picking, wrapping) and smarter planning. Note: from Step 4 on, `python dashboard.py` runs the three-role warehouse. The Step 3 version is saved at the git tag `step-3`.

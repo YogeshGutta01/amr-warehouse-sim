@@ -41,9 +41,9 @@
 <div id="title" class="panel"><b>AMR Warehouse Sim</b><div id="subtitle">3D replay</div></div>
 
 <div id="stats" class="panel">
-  <div class="row"><span>Orders done</span><span id="sDone">0</span></div>
-  <div class="row"><span>Orders waiting</span><span id="sWait">0</span></div>
-  <div class="row"><span>Charges</span><span id="sCharge">0</span></div>
+  <div class="row"><span>Orders picked</span><span id="sDone">0</span></div>
+  <div class="row"><span>Pallets wrapped</span><span id="sWait">0</span></div>
+  <div class="row"><span>Pallets shipped</span><span id="sCharge">0</span></div>
   <div id="robots"></div>
 </div>
 
@@ -52,7 +52,7 @@
   <button data-view="top">Top</button>
   <button data-view="front">Front</button>
   <button data-view="side">Side</button>
-  <button data-view="follow">Follow AMR-1</button>
+  <button data-view="follow">Follow a picker</button>
 </div>
 
 <div id="controls" class="panel">
@@ -183,11 +183,89 @@ for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
   if (ch === "#") addRack(r, c);
   else if (ch === "P") addPad(r, c, 0x4caf50, "PICK");
   else if (ch === "C") addPad(r, c, 0xf2b632, "CHARGE");
-  else if (ch === "S") {
+  else if (ch === "I") addPad(r, c, 0x3478f6, "INBOUND");
+  else if (ch === "B") addPad(r, c, 0x2b8fd6, "BUFFER");
+  else if (ch === "W") addPad(r, c, 0x9b7bff, "PRE-WRAP");
+  else if (ch === "Z") addPad(r, c, 0x2eaa5a, "POST-WRAP");
+  else if (ch === "X" || ch === "Y") addConveyor(r, c);
+  else if (ch === "=") addConveyor(r, c, true);
+  else if ("Suk r".includes(ch) && ch !== " ") {
+    const color = { S: 0x5a6b80, u: 0x3478f6, k: 0x2eaa5a, r: 0xf08c28 }[ch];
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.4, 32),
-      new THREE.MeshBasicMaterial({ color: 0x5a6b80, side: THREE.DoubleSide }));
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(wx(c), 0.01, wz(r)); scene.add(ring);
   }
+}
+
+// the stretch-wrapper: a conveyor with a ring frame over the middle cells
+function addConveyor(r, c, wrapperBody = false) {
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(1, 0.18, 0.9),
+    new THREE.MeshStandardMaterial({ color: 0x3a4452, metalness: 0.5, roughness: 0.5 }));
+  belt.position.set(wx(c), 0.09, wz(r)); belt.receiveShadow = true; scene.add(belt);
+  for (let i = -0.4; i <= 0.41; i += 0.2) {
+    const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.88, 12),
+      new THREE.MeshStandardMaterial({ color: 0x8a96a8, metalness: 0.7, roughness: 0.3 }));
+    roller.rotation.x = Math.PI / 2; roller.position.set(wx(c) + i, 0.19, wz(r)); scene.add(roller);
+  }
+}
+let wrapRing = null;
+{
+  const cells = [];
+  R.map.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "=") cells.push([r, c]); }));
+  if (cells.length) {
+    const mid = cells[Math.floor(cells.length / 2)];
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x5b6573, metalness: 0.6, roughness: 0.4 });
+    for (const dz of [-0.55, 0.55]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), frameMat);
+      post.position.set(wx(mid[1]), 1.1, wz(mid[0]) + dz); post.castShadow = true; scene.add(post);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(cells.length + 0.2, 0.25, 1.3), frameMat);
+    top.position.set(wx(mid[1]), 2.25, wz(mid[0])); top.castShadow = true; scene.add(top);
+    wrapRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 8, 40),
+      new THREE.MeshStandardMaterial({ color: 0x9fd3ff, emissive: 0x9fd3ff, emissiveIntensity: 0.2 }));
+    wrapRing.rotation.x = Math.PI / 2; wrapRing.position.set(wx(mid[1]), 0.8, wz(mid[0])); scene.add(wrapRing);
+    const sign = textSprite("WRAPPER", 0x9fd3ff, 0.45);
+    sign.position.set(wx(mid[1]), 2.75, wz(mid[0])); scene.add(sign);
+  }
+}
+
+// A pallet: wooden base with cartons. type 1 = inbound (one product), 2 = picked
+// order (mixed cartons), 3 = wrapped (shiny film around it).
+const wood = new THREE.MeshStandardMaterial({ color: 0x9c7448, roughness: 0.9 });
+const film = new THREE.MeshStandardMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.45,
+  roughness: 0.1, metalness: 0.2 });
+const mixed = [0xc49a6c, 0xb5895a, 0xd6b07e, 0xa9814f].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+function makePallet() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.8), wood);
+  base.position.y = 0.05; base.castShadow = true; g.add(base);
+  const solid = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.6, 0.76), cardboard);
+  solid.position.y = 0.4; solid.castShadow = true; g.add(solid);
+  const mix = new THREE.Group();
+  [[-.19, -.19, .3], [.19, -.19, .22], [-.19, .19, .26], [.19, .19, .34], [0, 0, .2]].forEach(([x, z, h], i) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.36, h, 0.36), mixed[i % mixed.length]);
+    b.position.set(x, 0.1 + h / 2 + (i === 4 ? 0.34 : 0), z); b.castShadow = true; mix.add(b);
+  });
+  g.add(mix);
+  const wrap = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.66, 0.8), film);
+  wrap.position.y = 0.42; g.add(wrap);
+  g.userData = { solid, mix, wrap };
+  return g;
+}
+function showPallet(g, type) {
+  g.visible = type > 0;
+  if (!type) return;
+  g.userData.solid.visible = type === 1;
+  g.userData.mix.visible = type !== 1;
+  g.userData.wrap.visible = type === 3;
+}
+const placePallets = {};
+for (const [kind, cells] of Object.entries(R.places || {})) {
+  placePallets[kind] = cells.map(([r, c]) => {
+    const p = makePallet();
+    p.position.set(wx(c), kind === "X" || kind === "Y" ? 0.2 : 0.03, wz(r));
+    scene.add(p); return p;
+  });
 }
 
 // ---------- robots ----------
@@ -215,12 +293,9 @@ function makeRobot(color) {
       new THREE.MeshStandardMaterial({ color: 0x222222 }));
     w.rotation.x = Math.PI / 2; w.position.set(dx, 0.07, dz); g.add(w);
   }
-  // the parcel it carries (shown only while carrying)
-  const load = new THREE.Group();
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.46), cardboard);
-  box.position.y = 0.49; box.castShadow = true; load.add(box);
-  const t = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.382, 0.08), tape);
-  t.position.y = 0.49; load.add(t);
+  // the pallet it carries, lifted on top (shown only while carrying)
+  const load = makePallet();
+  load.position.y = 0.3; load.scale.setScalar(0.85);
   g.add(load);
   // battery bar
   const barBg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x2a3442, depthTest: false }));
@@ -300,7 +375,7 @@ function apply(time, dt) {
     }
     bot.g.position.set(px, 0, pz);
     bot.g.rotation.y = bot.heading;
-    bot.load.visible = CARRY.has(state);
+    showPallet(bot.load, a.r[n][5] || 0);
     bot.bar.scale.x = 0.6 * batt / 100;
     bot.bar.material.color.set(batt < 30 ? 0xe5534b : 0x4caf50);
     bot.bars.rotation.y = -bot.heading;
@@ -311,13 +386,23 @@ function apply(time, dt) {
     trail.push([px, pz]);
     setLine(trailLines[n], trail, 0.03);
   });
+  // pallets standing at docks, STPs and on the wrapper
+  if (a.p) for (const [kind, flags] of Object.entries(a.p))
+    flags.forEach((type, i) => placePallets[kind] && placePallets[kind][i] && showPallet(placePallets[kind][i], type));
+  if (wrapRing) {
+    const busy = a.w >= 0;
+    wrapRing.material.emissiveIntensity = busy ? 1.2 : 0.2;
+    wrapRing.position.y = busy ? 0.25 + 0.6 * Math.abs(Math.sin(a.w * Math.PI * 3)) : 0.8;
+    wrapRing.rotation.z = busy ? time * 4 : 0;
+  }
   // orders
-  while (orderMarkers.length < a.o.length) {
+  const waitingOrders = a.o || [];
+  while (orderMarkers.length < waitingOrders.length) {
     const m = new THREE.Mesh(orderGeo, orderMat); scene.add(m); orderMarkers.push(m);
   }
   orderMarkers.forEach((m, n) => {
-    m.visible = n < a.o.length;
-    if (m.visible) m.position.set(wx(a.o[n][1]), 0.03 + 0.03 * Math.sin(time * 6), wz(a.o[n][0]));
+    m.visible = n < waitingOrders.length;
+    if (m.visible) m.position.set(wx(waitingOrders[n][1]), 0.03 + 0.03 * Math.sin(time * 6), wz(waitingOrders[n][0]));
   });
   return a;
 }
@@ -336,7 +421,7 @@ const STATE_TEXT = { idle: "idle", to_pickup: "to pick", loading: "picking", to_
 function updateUI(frame) {
   $("sDone").textContent = frame.s[0]; $("sWait").textContent = frame.s[1]; $("sCharge").textContent = frame.s[2];
   bots.forEach((b, n) => {
-    $("st" + n).textContent = STATE_TEXT[b.state] || b.state;
+    $("st" + n).textContent = STATE_TEXT[b.state] || b.state;  // Step 4 recordings store a label
     $("bt" + n).style.width = b.batt + "%";
     $("bt" + n).style.background = b.batt < 30 ? "#e5534b" : "#4caf50";
     $("bp" + n).textContent = Math.round(b.batt) + "%";
@@ -379,8 +464,9 @@ function loop(now) {
   if (playing) { t += dt * speed; if (t >= duration) t = 0; }
   const frame = apply(t, dt);
   if (view === "follow") {
-    const p = bots[0].g.position;
-    const behind = new THREE.Vector3(-Math.cos(bots[0].heading) * 3.2, 2.4, Math.sin(bots[0].heading) * 3.2);
+    const fb = bots.find(b => b.role === "picker") || bots[0];
+    const p = fb.g.position;
+    const behind = new THREE.Vector3(-Math.cos(fb.heading) * 3.2, 2.4, Math.sin(fb.heading) * 3.2);
     camera.position.lerp(p.clone().add(behind), Math.min(1, dt * 3));
     controls.target.lerp(p.clone().setY(0.4), Math.min(1, dt * 6));
   }
@@ -391,7 +477,7 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 // handy for debugging from the browser console: __viewer.show(120) jumps to 2:00
-window.__viewer = { bots, setView, show(time) {
+window.__viewer = { bots, setView, look(p, t) { camera.position.set(...p); controls.target.set(...t); }, show(time) {
   t = time; for (let i = 0; i < 30; i++) apply(t, 0.1);
   const f = apply(t, 0.1); controls.update(); updateUI(f); renderer.render(scene, camera);
 } };
