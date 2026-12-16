@@ -198,6 +198,12 @@ class Fleet:
                 "log": list(self.log),
                 "layout_file": Path(self.layout_path).name,
                 "alerts": self.monitor.alerts(),
+                "manual": [sim.manual.json(t) for t in sim.manual.tasks],  # hand-assigned tasks (Step 7)
+                "palomat": {"cell": list(sim.palomat) if sim.palomat else None, "stock": sim.palomat_stock,
+                            "capacity": sim.cfg["palomat_capacity"],
+                            "drops": [[list(c), n] for c, n in sim.drops.items()], "stack": sim.cfg["empty_stack"],
+                            "empties": [list(c) for c in sim.empties]},  # Step 8
+                "claimed": sorted(sim.place_name(c) for c in sim.claimed),  # places a robot is on its way to
             }
 
     def layout(self):
@@ -206,6 +212,7 @@ class Fleet:
                 "roles": {role: {"color": rgb(colors[0]), "prefix": prefix}
                           for role, (_, prefix, colors) in ROLES.items()},
                 "pickers": [r.name for r in self.sim.robots if r.role == "picker"],
+                "names": {f"{c[0]},{c[1]}": n for c, n in self.sim.names.items()},
                 "settings": self.sim.cfg}
 
     # ---- what the browser can change ----------------------------------------
@@ -251,6 +258,64 @@ class Fleet:
             self.say(f"Order {order.id} added ({order.priority}, {len(lines)} items)")
             return 200, order.json(self.sim.time)
 
+    def order_assign(self, body):
+        robot = body.get("robot") or None
+        if robot and robot not in {r.name for r in self.sim.robots if r.role == "picker"}:
+            return 400, {"error": f"{robot} is not a picker robot"}
+        with self.lock:
+            try:
+                task = self.sim.book.assign(body.get("id"), robot)
+            except ValueError as e:
+                return 409, {"error": str(e)}
+            self.say(f"Order {body.get('id')} assigned to {robot or 'the next free picker'} (pick task #{task.id})")
+            return 200, self.task_json(task)
+
+    def cell_of(self, text):
+        """A place from the browser: its short name (IN3, BUF12, PRE5, S0042) or [row, col]."""
+        if text in (None, "", "auto"):
+            return None
+        if isinstance(text, list):
+            return tuple(text)
+        name = str(text).strip().upper()
+        for cell, n in self.sim.names.items():
+            if n.upper() == name:
+                return cell
+        raise ValueError(f"no place called {text}")
+
+    def assign(self, body):
+        with self.lock:
+            try:
+                task = self.sim.manual.add(body.get("kind"), self.cell_of(body.get("source")),
+                                           self.cell_of(body.get("dest")), body.get("robot") or None,
+                                           first=bool(body.get("first")))
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            j = self.sim.manual.json(task)
+            self.say(f"Assigned: {j['what']} {j['source']} → {j['dest']} ({task.robot or 'any free robot'})")
+            return 200, j
+
+    def assign_cancel(self, body):
+        with self.lock:
+            ok = self.sim.manual.cancel(int(body["id"]))
+        return (200, {"ok": True}) if ok else (409, {"error": "only a waiting task can be removed"})
+
+    def assign_move(self, body):
+        with self.lock:
+            ok = self.sim.manual.move(int(body["id"]), -1 if body.get("up") else 1)
+        return (200, {"ok": True}) if ok else (409, {"error": "can't move it further"})
+
+    def assign_pick(self, body):
+        robot = body.get("robot") or None
+        if robot and robot not in {r.name for r in self.sim.robots if r.role == "picker"}:
+            return 400, {"error": f"{robot} is not a picker robot"}
+        with self.lock:
+            try:
+                self.sim.assign_pick_task(int(body["id"]), robot)
+            except ValueError as e:
+                return 409, {"error": str(e)}
+            self.say(f"Pick task #{body['id']} assigned to {robot or 'any picker'}")
+            return 200, {"ok": True}
+
     def order_priority(self, body):
         with self.lock:
             ok = self.sim.book.set_priority(body.get("id"), body.get("priority"))
@@ -293,6 +358,9 @@ class Fleet:
                 self.sim.cfg["truck_every_s"] = every
                 self.sim.next_truck_at = self.sim.time + every
                 self.say(f"Inbound trucks every {every // 60} min" if every else "Inbound trucks off")
+            if body.get("fill_buffer"):
+                n = self.sim.fill_buffer(1.0)
+                self.say(f"Buffer filled: {n} pallets added" if n else "The buffer is already full")
             if body.get("truck_now"):
                 n = self.sim.truck_arrives()
                 self.say(f"Truck arrived now with {n} pallets")
@@ -360,7 +428,13 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/orders/import": self.fleet.import_orders,
                   "/api/orders/priority": self.fleet.order_priority,
                   "/api/orders/cancel": self.fleet.order_cancel,
-                  "/api/orders/new": self.fleet.new_order}
+                  "/api/orders/new": self.fleet.new_order,
+                  "/api/orders/assign": self.fleet.order_assign,
+                  # assigning tasks by hand (Step 7)
+                  "/api/assign": self.fleet.assign,
+                  "/api/assign/cancel": self.fleet.assign_cancel,
+                  "/api/assign/move": self.fleet.assign_move,
+                  "/api/assign/pick": self.fleet.assign_pick}
         if self.path not in routes:
             return self.send_json(404, {"error": "not found"})
         try:

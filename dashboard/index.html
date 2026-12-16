@@ -11,6 +11,18 @@
     --putaway:#338ced; --picker:#00a888; --wrap:#e76624;
   }
   * { box-sizing:border-box; }
+  /* assigning tasks (Step 7) */
+  .tabs { display:flex; gap:4px; margin-bottom:6px; }
+  .tabs button { flex:1; } .tabs button.on { border-color:var(--accent); background:#20303a; }
+  .hintline { color:var(--muted); font-size:12px; margin-top:6px; }
+  .pickrow { display:flex; gap:6px; } .pickrow select { flex:1; min-width:0; }
+  #asQueue { display:flex; flex-direction:column; gap:5px; max-height:260px; overflow:auto; }
+  .aq { background:var(--panel2); border-radius:8px; padding:6px 8px; font-size:12px; display:grid;
+    grid-template-columns:1fr auto; gap:2px 6px; border-left:3px solid var(--line); }
+  .aq.running { border-left-color:var(--accent); } .aq.done { opacity:.55; }
+  .aq .w { color:var(--muted); } .aq .btns { grid-row:span 2; display:flex; gap:3px; align-items:center; }
+  .aq .btns button { padding:2px 6px; }
+  canvas.picking { cursor:crosshair; outline:2px dashed var(--accent); outline-offset:3px; }
   /* orders panel (Step 6) */
   .ordHead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
   .ordHead h2 { margin:0; } .ordHead .spacer { flex:1; }
@@ -179,10 +191,12 @@
     <div class="flow">
       <div class="stage"><div class="t">Inbound docks</div><div class="n" id="fDocks">0</div><div class="b" id="fDocksB"></div></div>
       <div class="arrow" style="color:var(--putaway)"><b>→</b>putaway</div>
-      <div class="stage"><div class="t">Buffer</div><div class="n" id="fBuf">0</div><div class="b">used when storage is full</div></div>
+      <div class="stage"><div class="t">Buffer <button class="small" id="fillBufBtn" title="Put a pallet on every free buffer spot">Fill</button></div><div class="n" id="fBuf">0</div><div class="b">used when storage is full</div></div>
       <div class="arrow" style="color:var(--putaway)"><b>→</b>putaway</div>
       <div class="stage"><div class="t">Storage</div><div class="n" id="fStore">0</div><div class="b">locations with stock</div></div>
       <div class="arrow" style="color:var(--picker)"><b>→</b>picker</div>
+      <div class="stage" id="fPalStage" hidden title="Pickers collect an empty pallet here before each pick task"><div class="t">Palomat</div><div class="n" id="fPal">0</div><div class="b" id="fPalB"></div></div>
+      <div class="arrow" id="fPalArrow" hidden style="color:var(--picker)"><b>→</b>picker</div>
       <div class="stage"><div class="t">Pre-wrap STP</div><div class="n" id="fPre">0</div><div class="b">pallets waiting to wrap</div></div>
       <div class="arrow" style="color:var(--wrap)"><b>→</b>wrap bot</div>
       <div class="stage"><div class="t">Wrapper</div><div class="n" id="fWrap">idle</div><div class="b" id="fWrapB"></div></div>
@@ -209,9 +223,35 @@
   </div>
 
   <div class="side">
-    <div class="card form">
-      <h2>New pick task</h2>
-      <div style="color:var(--muted);font-size:12px">A pick task groups customer orders onto one pallet. The system chooses storage locations that have the stock.</div>
+    <div class="card form" id="assignCard">
+      <h2>Assign a task</h2>
+      <div class="tabs" id="asTabs">
+        <button data-tab="pick" class="on">Pick</button><button data-tab="putaway">Putaway</button><button data-tab="wrap">Wrap</button>
+      </div>
+      <div data-pane="putaway" hidden>
+        <div class="hintline">Move one pallet with a robot you choose. Tip: press 📍 and then click a place on the map.</div>
+        <label>Putaway robot</label><select id="asPutRobot"></select>
+        <label>Take the pallet from (inbound location or buffer spot)</label>
+        <div class="pickrow"><select id="asPutFrom"></select><button class="small" data-pickmap="asPutFrom" title="Click a place on the map">📍</button></div>
+        <label>Put it on</label>
+        <div class="pickrow"><select id="asPutTo"></select><button class="small" data-pickmap="asPutTo" title="Click a storage location or buffer spot on the map">📍</button></div>
+      </div>
+      <div data-pane="wrap" hidden>
+        <label>Wrap robot</label><select id="asWrapRobot"></select>
+        <label>Job</label>
+        <select id="asWrapKind"><option value="wrap">Take a pallet from a pre-wrap STP to the wrapper</option>
+          <option value="unwrap">Unload the wrapper onto a post-wrap STP</option></select>
+        <label id="asWrapLbl">Pre-wrap STP</label>
+        <div class="pickrow"><select id="asWrapPlace"></select><button class="small" data-pickmap="asWrapPlace" title="Click an STP on the map">📍</button></div>
+      </div>
+      <div data-pane="putaway wrap" hidden>
+        <div class="row2">
+          <label class="switch" style="margin:0"><input type="checkbox" id="asFirst"> Do this before its other tasks</label>
+          <button class="primary" id="asGo">Assign</button>
+        </div>
+      </div>
+      <div data-pane="pick">
+      <div class="hintline">A pick task groups customer orders onto one pallet. The system chooses storage locations that have the stock. To pick one customer order, use "Assign to" in the Customer orders table.</div>
       <label>Customer orders in this task</label>
       <select id="ordersSel">
         <option value="">Random (2 to 4)</option>
@@ -223,7 +263,13 @@
         <label class="switch" style="margin:0"><input type="checkbox" id="urgentChk"> Urgent</label>
         <button class="primary" id="createBtn">Create pick task</button>
       </div>
+      <label>…or give a waiting pick task to a picker</label>
+      <div class="pickrow"><select id="asPickTask"></select><select id="asPickRobot"></select>
+        <button class="small" id="asPickGo">Give</button></div>
+      </div>
       <div id="formMsg"></div>
+      <h2 style="margin-top:14px">Assigned tasks <span id="asCount" style="text-transform:none"></span></h2>
+      <div id="asQueue"></div>
     </div>
     <div class="card"><h2>Activity</h2><div class="log" id="log"></div></div>
   </div>
@@ -311,7 +357,8 @@ function sizeCanvas() {
 }
 const FLOOR = { ".":"#1a212b", "#":"#5a4430", "=":"#3a4452", "I":"#1d3352", "B":"#16344a", "D":"#4a5566", "W":"#2d2a4a", "X":"#3a3320",
   "Y":"#3a3320", "Z":"#203a2a", "C":"#4a3d16", "u":"#18243a", "k":"#16301f", "r":"#3a2614" };
-const TAG = { D:"DOOR", I:"IN", B:"BUF", X:"IN▸", Y:"▸OUT", C:"⚡" };
+const TAG = { D:"DOOR", I:"IN", B:"BUF", X:"IN▸", Y:"▸OUT", C:"⚡", M:"PAL", E:"EMP" };
+FLOOR.M = "#3a2a4a"; FLOOR.E = "#2a2a3a";
 function find(ch) { const r = layout.map.findIndex(row => row.includes(ch)); return r < 0 ? null : [r, layout.map[r].indexOf(ch)]; }
 function pallet(c, p, size = .62) {
   if (!p) return;
@@ -361,7 +408,25 @@ function draw() {
     ctx.fillStyle = f > 0 ? "#b08a5c" : "#2a3442";
     ctx.fillRect(c * cell + 3, r * cell + cell - 6, (cell - 7) * Math.max(f, .08), 3);
   }
-  for (const [c, p] of [...state.docks, ...(state.buffer || []), ...state.prewrap, ...state.postwrap]) pallet(c, p);
+  for (const [c, p] of [...state.docks, ...state.prewrap, ...state.postwrap]) pallet(c, p);
+  const pal = state.palomat;
+  if (pal && pal.cell) {  // Step 8: empty pallets (grey, open) on the drops, in the palomat, and left in storage
+    const stack = (c, n, max) => {
+      if (!n) return;
+      const h = Math.max(2, (cell - 4) * Math.min(1, n / max));
+      ctx.fillStyle = "#9aa4b1"; ctx.fillRect(c[1] * cell + 3, c[0] * cell + cell - 2 - h, cell - 6, h);
+      if (cell >= 14) { ctx.fillStyle = "#0f141b"; ctx.font = `600 ${cell * .38}px sans-serif`; ctx.fillText(n, c[1] * cell + cell / 2, c[0] * cell + cell * .62); }
+    };
+    for (const [c, n] of pal.drops) stack(c, n, pal.stack);
+    stack(pal.cell, pal.stock, pal.capacity);
+    ctx.strokeStyle = "#9aa4b1"; ctx.lineWidth = 1.5;
+    for (const c of pal.empties) ctx.strokeRect(c[1] * cell + cell * .25, c[0] * cell + cell * .25, cell * .5, cell * .5);
+  }
+  for (const [c, p] of state.buffer || []) {  // a full buffer spot: a bigger pallet with a blue frame
+    if (!p) continue;
+    ctx.strokeStyle = "#5fb4ff"; ctx.lineWidth = 1.5; ctx.strokeRect(c[1] * cell + 1, c[0] * cell + 1, cell - 3, cell - 3);
+    pallet(c, p, .74);
+  }
   if (find("X")) pallet(find("X"), w.infeed);
   if (find("Y")) pallet(find("Y"), w.outfeed);
   if (heat) {  // heatmap overlay: one hue, more opaque = more seconds
@@ -407,11 +472,12 @@ function buildRoles() {
         <div class="bat"><i data-f="bar"></i></div>
         <div class="meta"><span data-f="bat"></span><span data-f="carry"></span></div>
         <div class="meta"><span>Parking spot <b>${r.park}</b></span><span data-f="parked"></span></div>
+        <div class="meta"><span data-f="queue"></span></div>
         <div class="actions">
           <button class="small" data-robot="${r.name}" data-f="pause"></button>
           <button class="small" data-robot="${r.name}" data-action="charge" data-f="charge">Charge</button>
           <button class="small" data-robot="${r.name}" data-action="home" data-f="home">Park</button>
-          ${role === "picker" ? `<button class="small" data-assign="${r.name}">Give task</button>` : ""}
+          <button class="small" data-assign="${r.name}" data-role="${role}">Give task</button>
         </div></div>`).join("")}</div>`;
   }).join("");
 }
@@ -427,10 +493,14 @@ function updateRobot(r) {
   f("carry").textContent = r.carrying ? `carrying ${r.carrying.cases} cases${r.carrying.wrapped ? ", wrapped" : ""}` : "empty";
   f("pause").dataset.action = r.paused ? "resume" : "pause"; f("pause").textContent = r.paused ? "Resume" : "Pause";
   f("charge").disabled = f("home").disabled = r.busy || r.state !== "idle";
+  const q = (state.manual || []).filter(t => t.status === "waiting" && t.robot === r.name);
+  f("queue").textContent = q.length ? `Queue: ${q.map(t => `${t.what} ${t.source}`).join(", ")}` : "";
 }
 $("roles").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.assign && b.dataset.role !== "picker") return window.assignTo(b.dataset.role, b.dataset.assign);
   if (b.dataset.assign) {
+    window.assignTo("pick");
     $("robotSel").value = b.dataset.assign;
     msg(`${b.dataset.assign} selected. Press Create pick task.`);
     $("createBtn").scrollIntoView({ block:"center", behavior:"smooth" }); return;
@@ -456,6 +526,7 @@ $("runBtn").onclick = () => api("/api/settings", { running: !state.running });
 $("speedSel").onchange = e => api("/api/settings", { speed: +e.target.value });
 $("truckSel").onchange = e => api("/api/settings", { truck_every: +e.target.value });
 $("truckBtn").onclick = () => api("/api/settings", { truck_now: true });
+$("fillBufBtn").onclick = () => api("/api/settings", { fill_buffer: true });
 $("autoChk").onchange = e => api("/api/settings", { auto: e.target.checked });
 
 // ---------- refresh ----------
@@ -511,6 +582,12 @@ function render() {
     : state.next_truck_in != null ? `next truck in ${Math.max(0, state.next_truck_in)}s` : "pallets at docks";
   if (document.activeElement !== $("truckSel")) $("truckSel").value = String(state.truck_every);
   $("fBuf").textContent = `${full(state.buffer || [])}/${(state.buffer || []).length}`;
+  const pal = state.palomat;
+  $("fPalStage").hidden = $("fPalArrow").hidden = !(pal && pal.cell);
+  if (pal && pal.cell) {  // Step 8
+    $("fPal").textContent = `${pal.stock}/${pal.capacity}`;
+    $("fPalB").textContent = `empty pallets · ${pal.drops.reduce((a, d) => a + d[1], 0)} stacked on drops · ${pal.empties.length} waiting in storage`;
+  }
   $("fStore").textContent = state.stock.filter(x => x[2] > 0).length + "/" + state.stock.length;
   $("fPre").textContent = `${full(state.prewrap)}/${state.prewrap.length}`;
   const w = state.wrapper;
@@ -560,5 +637,6 @@ async function poll() {
 </script>
 <script src="charts.js"></script>
 <script src="orders.js"></script>
+<script src="assign.js"></script>
 </body>
 </html>

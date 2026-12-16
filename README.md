@@ -69,6 +69,7 @@ python test_sim.py
 | `alerts.py` | Alerts, bottlenecks and the traffic heatmap for the dashboard |
 | `layout_tools.py` | Checks, saves and compares layouts for the layout editor (`dashboard/editor.html`) |
 | `orders.py` | Customer orders: CSV import, priorities, due times, tracking each order to shipped |
+| `assign.py` | Tasks a person assigns to a chosen robot, with a queue per robot |
 | `make_layout.py` | Generates the big warehouse layout from a few numbers |
 | `dashboard.py` | Web server: runs the fleet and serves the dashboard API |
 | `dashboard/index.html` | The manager dashboard in the browser |
@@ -86,6 +87,8 @@ python test_sim.py
 - [Step 4: three kinds of robot](lessons/step4.md)
 - [Step 5: two-way aisles, curves and overtaking](lessons/step5.md)
 - [Step 6: alerts, layout editor, order management](lessons/step6.md)
+- [Step 7: assigning tasks by hand, the buffer in use](lessons/step7.md)
+- [Step 8: the palomat (empty pallets for pickers)](lessons/step8.md)
 
 ## Roadmap
 
@@ -95,4 +98,7 @@ python test_sim.py
 - [x] Step 4: putaway, picker and wrap robots; space-time planning
 - [x] Step 5: two-way aisles, curves, U-turns, overtaking
 - [x] Step 6: alerts, layout editor, order management
-- [ ] Step 7: a four-way shuttle system
+- [x] Step 7: assign tasks to robots by hand
+- [x] Step 8: palomat (empty pallets for pickers)
+- [ ] Step 9: show a 3D scan of a warehouse
+- [ ] Later: a four-way shuttle system

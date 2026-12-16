@@ -17,7 +17,7 @@ from pathlib import Path
 from layout import ARROWS, BLOCKED, NO_THROUGH, Warehouse
 
 LAYOUTS = Path(__file__).parent / "layouts"
-ALLOWED = set(".#=+BCDIWXYZukrSP") | set(ARROWS)
+ALLOWED = set(".#=+BCDIWXYZukrSPME") | set(ARROWS)
 NEEDED = {"I": "an inbound location", "W": "a pre-wrap STP", "Z": "a post-wrap STP",
           "X": "a wrapper infeed", "Y": "a wrapper outfeed", "C": "a charger",
           "u": "a putaway parking spot", "k": "a picker parking spot", "r": "a wrap parking spot"}
@@ -90,7 +90,7 @@ def check(data):
             if nxt not in seen:
                 seen.add(nxt)
                 todo.append(nxt)
-    targets = {c for ch in "IBWXYZC" for c in wh.cells_of.get(ch, [])} | set(wh.rack_faces) | set(starts)
+    targets = {c for ch in "IBWXYZCME" for c in wh.cells_of.get(ch, [])} | set(wh.rack_faces) | set(starts)
     unreachable = sorted(targets - seen)
     if starts and unreachable:
         errors.append(f"{len(unreachable)} stations, parking spots or storage locations can't be reached "

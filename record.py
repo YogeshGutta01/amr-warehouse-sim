@@ -21,9 +21,11 @@ LAYOUT = "layouts/big.json"
 
 
 def pallet_code(p):
-    """0 = nothing, 1 = inbound pallet, 2 = picked order pallet, 3 = wrapped pallet."""
+    """0 = nothing, 1 = inbound pallet, 2 = picked order pallet, 3 = wrapped pallet, 4 = empty pallet."""
     if p is None:
         return 0
+    if p.kind == "empty" or (p.kind == "order" and p.cases == 0):
+        return 4
     if p.wrapped:
         return 3
     return 1 if p.kind == "inbound" else 2
@@ -53,6 +55,7 @@ def record(seconds=300, layout_path=LAYOUT, out="viewer/replay.js"):
                 "X": [pallet_code(sim.infeed)],
                 "Y": [pallet_code(sim.outfeed)],
             },
+            "e": [sim.palomat_stock] + list(sim.drops.values()) if sim.palomat else [],  # empty-pallet stacks (Step 8)
             "w": round(1 - sim.wrapping[1] / sim.cfg["wrap_seconds"], 2) if sim.wrapping else -1,
             "s": [sim.count["orders_picked"], sim.count["wrapped"], sim.count["shipped"],
                   len(sim.done_tasks), sim.count["stored"]],
@@ -65,6 +68,8 @@ def record(seconds=300, layout_path=LAYOUT, out="viewer/replay.js"):
         "places": {"I": [list(c) for c in sim.docks], "B": [list(c) for c in sim.buffer], "W": [list(c) for c in sim.prewrap],
                    "Z": [list(c) for c in sim.postwrap], "X": [list(sim.infeed_cell)],
                    "Y": [list(sim.outfeed_cell)]},
+        "stacks": ([list(sim.palomat)] + [list(c) for c in sim.drops]) if sim.palomat else [],
+        "stack_max": [sim.cfg["palomat_capacity"]] + [sim.cfg["empty_stack"]] * len(sim.drops),
         "fps": 1 / (DT * SAMPLE_EVERY),
         "frames": frames,
     }

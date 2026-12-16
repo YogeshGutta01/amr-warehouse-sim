@@ -204,7 +204,67 @@ def test_orders():
           f"{s['by_status']['shipped']} shipped in 40 min, {s['late']} late")
 
 
+def test_assign():
+    """Hand-assigned tasks: the chosen robot does them, in queue order, and bad ones are refused."""
+    from layout import Warehouse
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/big.json"), seed=1)
+    assert sum(1 for p in sim.buffer.values() if p) == 120  # the big layout starts with 40% of the buffer full
+    while sim.time < 30:
+        sim.step(0.05)
+    full = [c for c, p in sim.buffer.items() if p and c not in sim.claimed]
+    empty = sim.empty_locations()
+    a = sim.manual.add("putaway", full[0], empty[-1], "PUT-3")
+    b = sim.manual.add("putaway", full[1], None, "PUT-3")
+    assert sim.manual.move(b.id, -1)  # b first now
+    for bad in (dict(kind="putaway", source=full[0]),  # already taken by task a
+                dict(kind="wrap", source=full[2], robot="PUT-1"),  # not a wrap robot
+                dict(kind="putaway", source=full[2], dest=full[3])):  # buffer -> full buffer spot
+        try:
+            sim.manual.add(**bad)
+            raise AssertionError(f"should refuse {bad}")
+        except ValueError:
+            pass
+    c = sim.manual.add("putaway", full[4], None, "PUT-3")
+    assert sim.manual.cancel(c.id) and full[4] not in sim.claimed
+    while sim.time < 600 and not (a.status == b.status == "done"):
+        sim.step(0.05)
+    assert a.status == b.status == "done" and a.ran_on == b.ran_on == "PUT-3", (a, b)
+    assert b.finished < a.finished, "moved-up task should be done first"
+    assert sim.stock[empty[-1]] > 0 and sim.buffer[full[0]] is None
+    n = sim.fill_buffer(1.0)
+    assert all(sim.buffer.values()) and n > 0
+    print(f"assign: PUT-3 did {sim.place_name(b.source)} -> {sim.place_name(b.dest)}, then "
+          f"{sim.place_name(a.source)} -> {sim.place_name(a.dest)}; fill buffer added {n}")
+
+
+def test_palomat():
+    """Pickers start each task at the palomat; emptied storage pallets go back to the drops."""
+    from layout import Warehouse
+    from ops import OpsSimulation
+    sim = OpsSimulation(Warehouse("layouts/big.json"), seed=1)
+    assert sim.palomat and len(sim.drops) == 4
+    taken = 0
+    start_stock = sim.palomat_stock + sum(sim.drops.values())
+    while sim.time < 30 * 60:
+        before = sim.palomat_stock
+        sim.step(0.05)
+        taken += max(0, before - sim.palomat_stock)
+        for r in sim.robots:  # a picker never picks without a pallet on board
+            if r.role == "picker" and r.label.startswith("waiting for operator"):
+                assert r.carrying is not None, r.name
+    tasks = len(sim.done_tasks) + len(sim.active_tasks)
+    assert taken >= len(sim.done_tasks) > 20, (taken, len(sim.done_tasks))
+    assert sim.count["empties"] > 5, sim.count["empties"]
+    for loc in sim.empties:  # a location holding an empty pallet is never offered for putaway
+        assert loc not in sim.empty_locations()
+    print(f"palomat: {taken} empty pallets handed out for {tasks} pick tasks, "
+          f"{sim.count['empties']} emptied pallets returned, palomat now {sim.palomat_stock}")
+
+
 if __name__ == "__main__":
+    test_palomat()
+    test_assign()
     test_orders()
     test_layout_tools()
     test_alerts()

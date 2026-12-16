@@ -127,6 +127,19 @@ class OrderBook:
         order.priority = priority
         return True
 
+    def assign(self, oid, robot):
+        """Pick this order now, on its own pallet, with the chosen picker (Step 7)."""
+        order = self.orders.get(oid)
+        if order is None or order.status != "waiting":
+            raise ValueError("only a waiting order can be assigned")
+        if not self.can_reserve(order):
+            raise ValueError(f"not enough stock for {oid} yet")
+        task = self.sim.add_task_for_orders([order])
+        task.requested = robot
+        self.sim.tasks.remove(task)
+        self.sim.tasks.appendleft(task)  # straight to the front of the queue
+        return task
+
     def cancel(self, oid):
         order = self.orders.get(oid)
         if order is None or order.status != "waiting":

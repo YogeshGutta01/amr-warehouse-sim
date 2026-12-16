@@ -24,6 +24,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from robot import BATTERY_PER_CELL, Robot
+from assign import ManualQueue
 from orders import OrderBook
 from sim import LOW_BATTERY, RESERVE, TRAFFIC_MARGIN, Simulation
 
@@ -39,6 +40,14 @@ OPS_DEFAULTS = {
     "wrap_seconds": 20,  # time the wrapper needs per pallet
     "ship_after_s": 60,  # a wrapped pallet leaves on a truck this long after reaching post-wrap
     "initial_fill": 0.6,  # share of storage locations that start with stock
+    "initial_buffer_fill": 0,  # share of buffer spots that start with a pallet on them
+    # the palomat (Step 8), used only if the layout has one (M) and empty-pallet drops (E)
+    "palomat_capacity": 30,  # empty pallets the palomat can hold
+    "palomat_start": 20,  # empty pallets in it at the start
+    "empty_stack": 15,  # empty pallets per drop location
+    "palomat_load_s": 20,  # time to load one stack from a drop location into the palomat
+    "max_empty_jobs": 3,  # putaway robots fetching empty pallets at the same time, at most
+    "empties_per_truck": 5,  # new empty pallets each inbound truck also brings, stacked on the drops
     "cases_per_pallet": 40,
     "opportunity_charge_below": 50,  # an idle robot with nothing to do tops up below this %
 }
@@ -71,6 +80,7 @@ class Stop:
     choose: object = None  # if cell is None: function() that picks the cell when we get there
     waiting: str = "waiting for a free spot"  # label while choose() has nothing free yet
     ready: object = None  # function() -> bool: the work can't start until this is true
+    ready_label: str = "waiting for the wrapper to finish"
 
 
 @dataclass
@@ -96,6 +106,7 @@ class PickTask:
     stp: tuple = None
     started: float = None
     picked: int = 0
+    has_pallet: bool = False  # Step 8: collected its empty pallet from the palomat
     done: float = None
 
     @property
@@ -141,10 +152,37 @@ class OpsSimulation(Simulation):
         self.next_truck_at = 20.0  # first truck shortly after the start
         self.next_task_at = 0.0
         self.inbound_waiting = 0  # pallets on trucks with no free dock yet
-        self.count = {"received": 0, "stored": 0, "buffered": 0, "trucks": 0, "orders_picked": 0, "wrapped": 0, "shipped": 0}
+        self.count = {"received": 0, "stored": 0, "buffered": 0, "trucks": 0, "orders_picked": 0, "wrapped": 0, "shipped": 0,
+                      "empties": 0}
         # Step 6: customer orders. "orders" mode works from an order book; "tasks" mode
         # (the default for older layouts) makes up pick tasks directly, as before.
         self.book = OrderBook(self)
+        # Step 7: tasks a person assigns by hand, and short names for places
+        self.manual = ManualQueue(self)
+        self.names = {self.outfeed_cell: "wrapper outfeed", self.infeed_cell: "wrapper infeed"}
+        for places, prefix in ((self.docks, "IN"), (self.buffer, "BUF"), (self.prewrap, "PRE"), (self.postwrap, "POST")):
+            for i, c in enumerate(sorted(places), 1):
+                self.names[c] = f"{prefix}{i}"
+        for loc, sku in self.book.sku_of.items():
+            self.names[loc] = "S" + sku[4:]  # storage location that holds SKU-0042 is S0042
+        # Step 8: the palomat hands each picker an empty pallet; emptied storage
+        # pallets are taken back to the empty-pallet drops, which refill the palomat
+        self.palomat = (warehouse.cells_of.get("M") or [None])[0]
+        self.palomat_stock = cfg["palomat_start"] if self.palomat else 0
+        self.palomat_timer = 0.0
+        self.drops = {c: cfg["empty_stack"] // 2 for c in warehouse.cells_of.get("E", [])}  # empty pallets stacked on each
+        if self.palomat:  # a real warehouse is mid-week: many locations are part-picked already
+            for loc, n in self.stock.items():
+                if n:
+                    self.stock[loc] = rng.randint(1, n)
+        self.empties = set()  # storage locations holding an empty pallet that must be taken away
+        self.pending_drop = {}  # empty pallets on their way to each drop
+        for i, c in enumerate(sorted(self.drops), 1):
+            self.names[c] = f"EMPTY{i}"
+        if self.palomat:
+            self.names[self.palomat] = "PALOMAT"
+        if cfg.get("initial_buffer_fill"):
+            self.fill_buffer(cfg["initial_buffer_fill"])
         self.task_by_id = {}
         self.next_order_at = 0.0
 
@@ -190,11 +228,26 @@ class OpsSimulation(Simulation):
             self.next_task_at += cfg["pick_task_every_s"]
         self.book.release()  # imported or typed-in orders work on every layout
 
+    def fill_buffer(self, share=1.0):
+        """Put inbound pallets on free buffer spots (as if storage was full when they came in).
+        Returns how many pallets were added. Putaway robots move them on to storage
+        as soon as storage locations are empty, oldest pallet first."""
+        free = [c for c, p in self.buffer.items() if p is None and c not in self.claimed]
+        n = round(len(self.buffer) * share) - (len(self.buffer) - len(free))
+        for c in self.rng.sample(free, max(0, min(n, len(free)))):
+            self.buffer[c] = self.new_pallet("inbound", self.cfg["cases_per_pallet"])
+        return max(0, min(n, len(free)))
+
     def truck_arrives(self, pallets=None):
         """A truck backs up to the docks: its pallets are unloaded onto the docks
         as fast as putaway robots clear them."""
         n = pallets or self.cfg.get("pallets_per_truck", 10)
         self.inbound_waiting += n
+        # Step 8: the truck also brings some new empty pallets for the palomat
+        for _ in range(self.cfg["empties_per_truck"] if self.drops else 0):
+            drop = min(self.drops, key=self.drops.get)
+            if self.drops[drop] + self.pending_drop.get(drop, 0) < self.cfg["empty_stack"]:
+                self.drops[drop] += 1
         self.count["trucks"] += 1
         return n
 
@@ -252,6 +305,14 @@ class OpsSimulation(Simulation):
         """A pre-wrap STP, used only to estimate trip length for the battery check."""
         return next(iter(self.prewrap))
 
+    def assign_pick_task(self, task_id, robot):
+        """Give a waiting pick task to a chosen picker (None = any picker)."""
+        task = next((t for t in self.tasks if t.id == task_id), None)
+        if task is None:
+            raise ValueError("only a waiting pick task can be (re)assigned")
+        task.requested = robot
+        return task
+
     def cancel_task(self, task_id):
         for task in self.tasks:
             if task.id == task_id:
@@ -288,8 +349,12 @@ class OpsSimulation(Simulation):
 
     # ---- choosing robots for jobs ------------------------------------------
     def free_robots(self, role, name=None):
+        held = self.manual.reserved_robots()  # robots waiting to do a hand-assigned task
         return [r for r in self.robots if r.role == role and self.available(r)
-                and (name is None or r.name == name)]
+                and (name is None or r.name == name) and r.name not in held]
+
+    def place_name(self, cell):
+        return self.names.get(tuple(cell), f"({cell[0]}, {cell[1]})") if cell else "–"
 
     def nearest(self, cells, target):
         return min(cells, key=lambda c: abs(c[0] - target[0]) + abs(c[1] - target[1]), default=None)
@@ -313,13 +378,14 @@ class OpsSimulation(Simulation):
         return min(robots, key=lambda r: abs(r.at[0] - cell[0]) + abs(r.at[1] - cell[1]))
 
     def assign_orders(self):  # called every step by Simulation; here it hands out jobs
+        self.manual.run()  # hand-assigned tasks go first
         self.assign_putaway()
         self.assign_picking()
         self.assign_wrapping()
 
     def empty_locations(self):
         return [loc for loc, n in self.stock.items()
-                if n == 0 and self.reserved[loc] == 0 and loc not in self.claimed]
+                if n == 0 and self.reserved[loc] == 0 and loc not in self.claimed and loc not in self.empties]
 
     def assign_putaway(self):
         """Putaway robots have three kinds of job:
@@ -346,6 +412,10 @@ class OpsSimulation(Simulation):
             self.buffer[b], r.carrying = r.carrying, None
             self.claimed.discard(b)
             self.count["buffered"] += 1
+
+        # 0. take empty pallets out of storage to the empty-pallet drops (Step 8):
+        #    that frees the location and refills the palomat
+        self.assign_empties()
 
         # 1. empty the buffer first: those pallets have waited longest
         waiting = sorted((c for c, p in self.buffer.items() if p and c not in self.claimed),
@@ -386,6 +456,56 @@ class OpsSimulation(Simulation):
                 Stop(dock, "to inbound dock", "lifting pallet", hs, take_from(self.docks, dock)),
                 last]))
 
+    def assign_empties(self):
+        if not self.drops:
+            return
+        hs, cap = self.cfg["handle_seconds"], self.cfg["empty_stack"]
+        busy = sum(1 for r in self.robots if r.job and r.job.kind == "empty")
+        for loc in sorted(self.empties - self.claimed, key=lambda c: c):
+            if busy >= self.cfg["max_empty_jobs"]:
+                return
+            space = {d: cap - n - self.pending_drop.get(d, 0) for d, n in self.drops.items()}
+            drop = self.nearest([d for d, room in space.items() if room > 0], loc)
+            if drop is None:
+                return  # every drop is full: the palomat must take some first
+            robot = self.pick_robot(self.free_robots("putaway"), loc, [loc, drop])
+            if robot is None:
+                return
+            busy += 1
+            self.claimed.add(loc)
+            self.pending_drop[drop] = self.pending_drop.get(drop, 0) + 1
+
+            def lift(r, loc=loc):
+                r.carrying = self.new_pallet("empty", 0)
+                self.empties.discard(loc)
+                self.claimed.discard(loc)
+
+            def stack(r, drop=drop):
+                r.carrying = None
+                self.drops[drop] += 1
+                self.pending_drop[drop] -= 1
+                self.count["empties"] += 1
+
+            self.start_job(robot, Job("empty", [
+                Stop(loc, f"to {self.place_name(loc)} for an empty pallet", "lifting empty pallet", hs, lift),
+                Stop(drop, f"to {self.place_name(drop)}", "stacking empty pallet", hs, stack)]))
+
+    def run_palomat(self, dt):
+        """An operator (or a conveyor) loads stacks from the drop locations into the palomat."""
+        if not self.palomat:
+            return
+        cap = self.cfg["palomat_capacity"]
+        full = max(self.drops, key=self.drops.get, default=None)
+        if self.palomat_stock < cap and full and self.drops[full]:
+            self.palomat_timer += dt
+            if self.palomat_timer >= self.cfg["palomat_load_s"]:
+                n = min(self.drops[full], cap - self.palomat_stock)
+                self.drops[full] -= n
+                self.palomat_stock += n
+                self.palomat_timer = 0.0
+        else:
+            self.palomat_timer = 0.0
+
     def assign_picking(self):
         free_stps = sum(1 for c, p in self.prewrap.items() if p is None and c not in self.claimed)
         for task in list(self.tasks):
@@ -406,21 +526,44 @@ class OpsSimulation(Simulation):
                 todo.remove(line)
                 tour.append(line)
                 here = line[0]
-            robot = self.pick_robot(pickers, tour[0][0], [loc for loc, _ in tour] + [self.outbound_guess])
+            if self.palomat:  # only start if the palomat has an empty pallet for this picker
+                fetching = sum(1 for t in self.active_tasks if t.picked == 0 and not t.has_pallet)
+                if self.palomat_stock <= fetching:
+                    return
+            first = [self.palomat] if self.palomat else []
+            robot = self.pick_robot(pickers, tour[0][0], first + [loc for loc, _ in tour] + [self.outbound_guess])
             if robot is None:
                 continue
             self.tasks.remove(task)
             self.active_tasks.append(task)
             task.robot, task.stp, task.started, task.lines = robot.name, stp, self.time, tour
             self.book.event(task.orders, "picking")
-            robot.carrying = self.new_pallet("order", 0, task.id)
             n = len(tour)
             stops = []
+            if self.palomat:  # Step 8: collect an empty pallet from the palomat first
+                def get_palomat():
+                    if self.palomat in self.claimed or self.palomat_stock <= 0:
+                        return None
+                    self.claimed.add(self.palomat)
+                    return self.palomat
+
+                def take_empty(r, task=task):
+                    self.palomat_stock -= 1
+                    task.has_pallet = True
+                    r.carrying = self.new_pallet("order", 0, task.id)
+                    self.claimed.discard(self.palomat)
+
+                stops.append(Stop(None, "to palomat", "taking an empty pallet", self.cfg["handle_seconds"],
+                                  take_empty, get_palomat, "waiting for the palomat"))
+            else:
+                robot.carrying = self.new_pallet("order", 0, task.id)
             for i, (loc, cases) in enumerate(tour, 1):
                 def pick(r, loc=loc, cases=cases, task=task):
                     self.stock[loc] -= cases
                     self.reserved[loc] -= cases
                     r.carrying.cases += cases
+                    if self.stock[loc] == 0 and self.drops:
+                        self.empties.add(loc)  # the location's pallet is now empty
                     task.picked += 1
                 stops.append(Stop(loc, f"to pick {i}/{n}", f"waiting for operator ({i}/{n})",
                                   self.cfg["pick_seconds"], pick))
@@ -502,6 +645,71 @@ class OpsSimulation(Simulation):
                         Stop(None, "to wrapper infeed", "loading wrapper", hs, load, self.free_infeed,
                              "holding pallet until the wrapper infeed is free")]))
 
+    def start_manual(self, robot, task):
+        """Build the job for a hand-assigned task (see assign.py)."""
+        hs = self.cfg["handle_seconds"]
+        q = self.manual
+        if task.kind == "putaway":
+            places = self.docks if task.source in self.docks else self.buffer
+
+            def take(r, src=task.source):
+                r.carrying, places[src] = places[src], None
+                self.claimed.discard(src)
+
+            def put(r, dst=task.dest):
+                if dst in self.stock:
+                    self.stock[dst] = r.carrying.cases
+                    self.count["stored"] += 1
+                else:
+                    self.buffer[dst] = r.carrying
+                    self.count["buffered"] += 1
+                r.carrying = None
+                self.claimed.discard(dst)
+                q.finish(task)
+
+            to = "to storage" if task.dest in self.stock else "to buffer"
+            stops = [Stop(task.source, f"to {self.place_name(task.source)} (assigned)", "lifting pallet", hs, take),
+                     Stop(task.dest, f"{to} {self.place_name(task.dest)} (assigned)", "putting pallet down", hs, put)]
+        elif task.kind == "wrap":
+            def take(r, w=task.source):
+                r.carrying, self.prewrap[w] = self.prewrap[w], None
+                self.claimed.discard(w)
+
+            def load(r):
+                self.infeed, r.carrying = r.carrying, None
+                self.claimed.discard(self.infeed_cell)
+                q.finish(task)
+
+            stops = [Stop(task.source, f"to {self.place_name(task.source)} (assigned)", "lifting pallet", hs, take),
+                     Stop(None, "to wrapper infeed (assigned)", "loading wrapper", hs, load, self.free_infeed,
+                          "holding pallet until the wrapper infeed is free")]
+        else:  # unwrap
+            def take(r):
+                r.carrying, self.outfeed = self.outfeed, None
+                self.claimed.discard(self.outfeed_cell)
+
+            def choose_post():
+                if task.dest:
+                    return task.dest
+                z = next((c for c, p in self.postwrap.items() if p is None and c not in self.claimed), None)
+                if z:
+                    self.claimed.add(z)
+                    task.dest = z
+                return z
+
+            def drop(r):
+                r.carrying.post_at = self.time
+                self.book.event(self.orders_of(r.carrying), "waiting for truck")
+                self.postwrap[task.dest], r.carrying = r.carrying, None
+                self.claimed.discard(task.dest)
+                q.finish(task)
+
+            stops = [Stop(self.outfeed_cell, "to wrapper outfeed (assigned)", "lifting wrapped pallet", hs, take,
+                          ready=lambda: self.outfeed is not None),
+                     Stop(None, "to post-wrap STP (assigned)", "dropping pallet", hs, drop, choose_post,
+                          "waiting for a free post-wrap STP")]
+        self.start_job(robot, Job(task.kind, stops))
+
     def free_infeed(self):
         if self.infeed is None and self.infeed_cell not in self.claimed:
             self.claimed.add(self.infeed_cell)
@@ -541,7 +749,7 @@ class OpsSimulation(Simulation):
             self.go_to_stop(robot)  # try again
         elif robot.state == "job_go" and robot.arrived:
             if robot.at == stop.cell and stop.ready and not stop.ready():
-                robot.label = "waiting for the wrapper to finish"  # arrived early: wait here
+                robot.label = stop.ready_label  # arrived early: wait here
             elif robot.at == stop.cell:
                 robot.state, robot.label, robot.timer = "job_work", stop.working, stop.seconds
             else:
@@ -566,6 +774,7 @@ class OpsSimulation(Simulation):
         self.time += dt
         self.generate()
         self.run_wrapper(dt)
+        self.run_palomat(dt)
         self.ship()
         self.assign_orders()
         if self.tick % 20 == 0:
@@ -595,6 +804,10 @@ class OpsSimulation(Simulation):
             "avg_task_s": sum(times) / len(times) if times else 0.0,
             "storage_used": full / max(1, len(self.stock)),
             "in_buffer": sum(1 for p in self.buffer.values() if p),
+            "palomat": self.palomat_stock if self.palomat else None,
+            "empties_in_storage": len(self.empties),
+            "empties_stacked": sum(self.drops.values()),
+            "empties_returned": self.count["empties"],
             "buffered": self.count["buffered"],
             "inbound_waiting": self.inbound_waiting,
             "wait_s": sum(r.total_wait for r in self.robots),

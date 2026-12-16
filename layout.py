@@ -9,7 +9,7 @@ import json
 BLOCKED = {"#", "=", "D"}  # D: truck dock door in the wall (Step 5)  # racks, and the wrapper machine (Step 4)
 # Stations and parking spots: a robot may drive INTO one when it is the goal,
 # but never through one (a pallet or a parked robot may be standing there).
-NO_THROUGH = set("PCSIBWXYZukr")
+NO_THROUGH = set("PCSIBWXYZukrME")  # M palomat, E empty-pallet drop (Step 8)
 
 # Step 5: two-way aisles. An arrow cell is a one-way lane: > east, < west,
 # v south, ^ north. '+' is a junction (any direction), '.' is open floor.

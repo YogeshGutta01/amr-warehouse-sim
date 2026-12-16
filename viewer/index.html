@@ -222,6 +222,8 @@ for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
   else if (ch === "B") addPad(r, c, 0x2b8fd6, "BUFFER");
   else if (ch === "W") addPad(r, c, 0x9b7bff, "PRE-WRAP");
   else if (ch === "Z") addPad(r, c, 0x2eaa5a, "POST-WRAP");
+  else if (ch === "M") addPad(r, c, 0x8a5cc8, "PALOMAT");
+  else if (ch === "E") addPad(r, c, 0x8a96a8, "EMPTY PALLETS");
   else if (ch === "X" || ch === "Y") addConveyor(r, c);
   else if (ch === "=") addConveyor(r, c, true);
   else if ("Suk r".includes(ch) && ch !== " ") {
@@ -298,7 +300,7 @@ function showPallet(g, type) {
   g.visible = type > 0;
   if (!type) return;
   g.userData.solid.visible = type === 1;
-  g.userData.mix.visible = type !== 1;
+  g.userData.mix.visible = type === 2 || type === 3;  // 4 = an empty pallet: just the wooden base
   g.userData.wrap.visible = type === 3;
 }
 const placePallets = {};
@@ -307,6 +309,19 @@ for (const [kind, cells] of Object.entries(R.places || {})) {
     const p = makePallet();
     p.position.set(wx(c), kind === "X" || kind === "Y" ? 0.2 : 0.03, wz(r));
     scene.add(p); return p;
+  });
+}
+
+// empty-pallet stacks (Step 8): the palomat and the drop locations, height = how many pallets
+const stacks = (R.stacks || []).map(([r, c], i) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1, 0.8), wood);
+  m.position.set(wx(c), 0, wz(r)); m.castShadow = true; m.visible = false; scene.add(m);
+  return m;
+});
+function showStacks(counts) {
+  stacks.forEach((m, i) => {
+    const n = counts ? counts[i] || 0 : 0, h = Math.max(0.001, n * 0.12);  // 12 cm per pallet
+    m.visible = n > 0; m.scale.y = h; m.position.y = h / 2;
   });
 }
 
@@ -431,6 +446,7 @@ function apply(time, dt) {
   // pallets standing at docks, STPs and on the wrapper
   if (a.p) for (const [kind, flags] of Object.entries(a.p))
     flags.forEach((type, i) => placePallets[kind] && placePallets[kind][i] && showPallet(placePallets[kind][i], type));
+  showStacks(a.e);
   if (wrapRing) {
     const busy = a.w >= 0;
     wrapRing.material.emissiveIntensity = busy ? 1.2 : 0.2;

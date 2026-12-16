@@ -58,6 +58,7 @@
   }
   function render() {
     if (!data) return;
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#ordRows")) return;  // don't redraw under an open menu
     const now = window.__simTime ?? 0;
     const f = $("ordFilter").value, q = $("ordSearch").value.trim().toUpperCase();
     let rows = data.orders.slice().reverse();
@@ -86,6 +87,16 @@
       tr.append(dueCell(o, now), el("td", "n", o.task ? "#" + o.task : "–"));
       const act = el("td");
       if (o.status === "waiting") {
+        const as = el("select", "small");
+        as.append(el("option", null, "Assign to…"));
+        for (const [v, t] of [["", "next free picker"], ...state.robots.filter(r => r.role === "picker").map(r => [r.name, r.name])]) {
+          const op = el("option", null, t); op.value = v; as.append(op);
+        }
+        as.title = "Pick this order now, on its own pallet, with this picker";
+        as.onchange = () => call("/api/orders/assign", { id: o.id, robot: as.value })
+          .then(t => { say(`${o.id} → pick task #${t.id}` + (as.value ? ` for ${as.value}` : "")); as.blur(); refresh(); })
+          .catch(e => { say(e.message, true); as.blur(); });
+        act.append(as, " ");
         const b = el("button", "small", "Cancel");
         b.onclick = () => call("/api/orders/cancel", { id: o.id }).then(() => { say(`${o.id} cancelled`); refresh(); })
           .catch(e => say(e.message, true));

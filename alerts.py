@@ -89,10 +89,21 @@ class Monitor:
             add(WARNING, f"Inbound locations full, {sim.inbound_waiting} pallets still on the truck: "
                          "putaway can't keep up.")
         n, total = full(sim.buffer)
+        room = len(sim.empty_locations()) if n else 0
         if total and n >= 0.8 * total:
-            add(WARNING, f"Buffer {n}/{total} full: storage has no room.")
+            add(WARNING, f"Buffer {n}/{total} full: " + (f"putaway robots are moving them to {room} empty storage locations."
+                                                       if room else "storage has no room."))
         elif n:
-            add(INFO, f"{n} pallets in the buffer: storage is full.")
+            add(INFO, f"{n} pallets in the buffer: " + (f"putaway robots are moving them to {room} empty storage locations."
+                                                       if room else "storage is full."))
+        if getattr(sim, "palomat", None):  # Step 8
+            if sim.palomat_stock == 0:
+                add(CRITICAL, "The palomat is out of empty pallets: pickers can't start pick tasks.", sim.palomat)
+            elif sim.palomat_stock <= 3 and not any(sim.drops.values()):
+                add(WARNING, f"Palomat has only {sim.palomat_stock} empty pallets and the empty-pallet drops are empty.", sim.palomat)
+            if sim.drops and all(n >= sim.cfg["empty_stack"] for n in sim.drops.values()) and sim.empties:
+                add(WARNING, f"Empty-pallet drops are full: {len(sim.empties)} empty pallets wait in storage, "
+                             "blocking those locations.")
         stored = sum(1 for v in sim.stock.values() if v)
         if stored >= 0.95 * len(sim.stock):
             add(WARNING, f"Storage {100 * stored // len(sim.stock)}% full: new pallets go to the buffer.")

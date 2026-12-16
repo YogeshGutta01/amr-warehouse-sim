@@ -95,12 +95,13 @@ const TYPES = [
   ["I", "Inbound location", "#2d5a9a"], ["D", "Truck dock door", "#6a7688"],
   ["W", "Pre-wrap STP", "#5b4fb0"], ["X", "Wrapper infeed", "#7a6a30"], ["=", "Wrapper", "#4a5668"],
   ["Y", "Wrapper outfeed", "#7a6a30"], ["Z", "Post-wrap STP", "#2b7a4b"], ["C", "Charger", "#8a6a12"],
+  ["M", "Palomat (empty pallets)", "#6a4a8a"], ["E", "Empty-pallet drop", "#55556a"],
   ["u", "Putaway parking", "#338ced"], ["k", "Picker parking", "#00a888"], ["r", "Wrap parking", "#e76624"],
   ["select", "Select / move", "#3fc1c9"],
 ];
 const COLOR = Object.fromEntries(TYPES.map(t => [t[0], t[2]]));
 for (const a of "^<>") COLOR[a] = COLOR.v;
-const LABEL = { I: "IN", D: "D", W: "W", Z: "Z", X: "X", Y: "Y", C: "⚡", u: "P", k: "P", r: "P", B: "B" };
+const LABEL = { M: "PAL", E: "EMP", I: "IN", D: "D", W: "W", Z: "Z", X: "X", Y: "Y", C: "⚡", u: "P", k: "P", r: "P", B: "B" };
 const ARROW = { v: [1, 0], "^": [-1, 0], ">": [0, 1], "<": [0, -1] };
 
 const $ = id => document.getElementById(id);

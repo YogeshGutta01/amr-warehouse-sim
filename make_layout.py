@@ -22,6 +22,7 @@ BUFFER_PAIRS = 3  # how many of those pairs (in the middle) are buffer spots ins
 BAND_ROWS = 10  # rack rows between two cross aisles
 BANDS = 5
 OUTBOUND_COLS = 9
+PALOMAT_EMPTY_DROPS = 4  # where putaway robots stack empty pallets (they feed the palomat)
 PUTAWAY_ROBOTS = 9  # one parking bay each
 PICKER_ROBOTS = 9
 DOCK_DOORS = 20
@@ -96,6 +97,17 @@ def build():
     for r in spread(in_rows, POST_WRAP_STPS):
         g[r][cols - 1] = "Z"
 
+    # the palomat (Step 8): an empty-pallet dispenser in the outbound area, with the
+    # empty-pallet drop locations above and below it. Pickers collect an empty pallet
+    # here before each pick task; putaway robots bring emptied pallets back.
+    centre = mid[BAND_ROWS // 2]
+    free = lambda r: all(g[r][c] == "." for c in range(o + 3, o + 9))
+    pr = min((r for r in range(2, rows - 3) if free(r) and free(r - 2) and free(r + 2)),
+             key=lambda r: abs(r - centre))
+    g[pr][o + 5] = "M"
+    for c in (o + 4, o + 6)[:PALOMAT_EMPTY_DROPS // 2]:
+        g[pr - 2][c] = g[pr + 2][c] = "E"
+
     # parking bays for putaway and picker robots in the middle of the aisles:
     # in the middle row of the middle band, rack cells become bays, so a parked
     # robot sits beside the lane, not in it, and is never far from any job
@@ -152,9 +164,16 @@ def main(out="layouts/big.json"):
     ops["battery_per_cell"] = 0.1  # long trips: robots need bigger batteries than the small demo
     ops["pallets_per_truck"] = 20
     ops["truck_every_s"] = 240
+    ops["initial_fill"] = 0.9  # storage starts nearly full...
+    ops["initial_buffer_fill"] = 0.4  # ...so some pallets start in the buffer (Step 7)
     ops["order_mode"] = "orders"  # work from customer orders (Step 6)
     ops["order_every_s"] = 10
     ops["order_due_min"] = 60
+    ops["palomat_capacity"] = 30  # empty pallets the palomat holds (Step 8)
+    ops["palomat_start"] = 20
+    ops["empty_stack"] = 15  # empty pallets per drop location
+    base["legend"]["M"] = "palomat: empty-pallet dispenser for pickers"
+    base["legend"]["E"] = "empty-pallet drop location (feeds the palomat)"
     base["legend"]["D"] = "truck dock door (in the wall)"
     base["legend"]["I"] = "inbound pallet location: trucks unload here"
     with open(out, "w") as f:
