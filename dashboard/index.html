@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet Manager</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#151b23; --panel2:#1c2530; --line:#2a3442; --text:#e6edf3;
+    --muted:#8b98a8; --accent:#3fc1c9; --good:#4caf50; --warn:#f2b632; --bad:#e5534b;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+    font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { display:flex; align-items:center; gap:14px; padding:12px 20px; border-bottom:1px solid var(--line);
+    position:sticky; top:0; background:rgba(13,17,23,.95); z-index:5; }
+  header h1 { font-size:17px; margin:0; letter-spacing:.3px; }
+  header .sub { color:var(--muted); font-size:13px; }
+  header .spacer { flex:1; }
+  .clock { font-variant-numeric:tabular-nums; color:var(--muted); min-width:80px; }
+  button, select { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:7px;
+    padding:6px 12px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--accent); color:#071014; border-color:var(--accent); font-weight:600; }
+  button.small { padding:3px 9px; font-size:12px; }
+  label.switch { display:flex; align-items:center; gap:6px; color:var(--muted); cursor:pointer; user-select:none; }
+  main { display:grid; grid-template-columns: minmax(0, 1fr) 340px; gap:16px; padding:16px 20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  .kpis { grid-column:1 / -1; display:grid; grid-template-columns:repeat(5, 1fr); gap:12px; }
+  .kpi .v { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .kpi .l { color:var(--muted); font-size:12px; }
+  #mapWrap { position:relative; }
+  canvas { width:100%; display:block; border-radius:8px; cursor:crosshair; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; color:var(--muted); font-size:12px; margin-top:8px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .form label { display:block; color:var(--muted); font-size:12px; margin:10px 0 4px; }
+  .form select, .form .pickrow { width:100%; }
+  .pickrow { display:flex; gap:6px; }
+  .pickbox { flex:1; background:var(--panel2); border:1px dashed var(--line); border-radius:7px; padding:6px 10px; }
+  .pickbox.set { border-style:solid; border-color:var(--accent); }
+  .form .row2 { display:flex; align-items:center; justify-content:space-between; margin-top:12px; }
+  #formMsg { font-size:12px; min-height:18px; margin-top:8px; }
+  .side { display:flex; flex-direction:column; gap:16px; }
+  .robots { grid-column:1 / -1; display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; }
+  .robot .top { display:flex; align-items:center; gap:8px; }
+  .robot .dot { width:12px; height:12px; border-radius:50%; }
+  .robot .name { font-weight:600; }
+  .badge { font-size:11px; padding:2px 8px; border-radius:20px; background:var(--panel2); color:var(--muted);
+    border:1px solid var(--line); margin-left:auto; white-space:nowrap; }
+  .badge.busy { color:var(--accent); border-color:#245a5e; }
+  .badge.charge { color:var(--warn); border-color:#5e4b1d; }
+  .badge.paused { color:var(--bad); border-color:#5e2624; }
+  .bat { height:6px; background:var(--panel2); border-radius:3px; overflow:hidden; margin:10px 0 4px; }
+  .bat i { display:block; height:100%; }
+  .robot .meta { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; }
+  .robot .actions { display:grid; grid-template-columns:repeat(4, auto); gap:6px; margin-top:10px; }
+  .robot .actions button { white-space:nowrap; padding:3px 6px; }
+  .bottom { grid-column:1 / -1; display:grid; grid-template-columns: minmax(0, 1fr) 340px; gap:16px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--muted); font-weight:500; padding:6px 8px; border-bottom:1px solid var(--line); }
+  td { padding:6px 8px; border-bottom:1px solid #1d2530; font-variant-numeric:tabular-nums; }
+  .st { font-size:11px; padding:2px 8px; border-radius:20px; border:1px solid var(--line); }
+  .st.waiting { color:var(--warn); } .st.assigned { color:var(--accent); }
+  .st.delivering { color:#a78bfa; } .st.done { color:var(--good); }
+  .log { max-height:300px; overflow:auto; font-size:13px; }
+  .log div { padding:4px 0; border-bottom:1px solid #1d2530; }
+  .log span { color:var(--muted); font-variant-numeric:tabular-nums; margin-right:8px; }
+  #offline { display:none; position:fixed; inset:0; background:rgba(13,17,23,.92); z-index:10;
+    place-items:center; text-align:center; }
+  code { background:var(--panel2); padding:2px 6px; border-radius:4px; }
+  @media (max-width: 900px) { main, .bottom { grid-template-columns:1fr; } .kpis { grid-template-columns:repeat(2,1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Fleet Manager</h1>
+    <div class="sub" id="whName">connecting…</div>
+  </div>
+  <div class="spacer"></div>
+  <span class="clock" id="clock">t = 0s</span>
+  <button id="runBtn">Pause</button>
+  <select id="speedSel" title="Simulation speed">
+    <option value="0.5">x0.5</option><option value="1" selected>x1</option>
+    <option value="2">x2</option><option value="4">x4</option><option value="8">x8</option>
+  </select>
+  <label class="switch"><input type="checkbox" id="autoChk" checked> Automatic orders</label>
+</header>
+
+<main>
+  <div class="kpis">
+    <div class="card kpi"><div class="v" id="kDone">0</div><div class="l">Tasks delivered</div></div>
+    <div class="card kpi"><div class="v" id="kRate">0.0</div><div class="l">Tasks per minute</div></div>
+    <div class="card kpi"><div class="v" id="kAvg">–</div><div class="l">Average task time</div></div>
+    <div class="card kpi"><div class="v" id="kWait">0</div><div class="l">Tasks waiting</div></div>
+    <div class="card kpi"><div class="v" id="kBat">–</div><div class="l">Average battery</div></div>
+  </div>
+
+  <div class="card" id="mapWrap">
+    <h2>Live map</h2>
+    <canvas id="map"></canvas>
+    <div class="legend">
+      <span><i style="background:#7a5a3c"></i>Rack</span>
+      <span><i style="background:#4caf50"></i>Pick station (drop-off)</span>
+      <span><i style="background:#f2b632"></i>Charger</span>
+      <span><i style="border:2px solid #b6f542"></i>Task waiting</span>
+      <span>Click a cell next to a rack to choose a pickup</span>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="card form">
+      <h2>New task</h2>
+      <label>Pick up from</label>
+      <div class="pickrow">
+        <div class="pickbox" id="pickupBox">Random rack</div>
+        <button class="small" id="clearPickup" title="Use a random rack">✕</button>
+      </div>
+      <label>Deliver to</label>
+      <select id="dropSel"></select>
+      <label>Robot</label>
+      <select id="robotSel"></select>
+      <div class="row2">
+        <label class="switch" style="margin:0"><input type="checkbox" id="urgentChk"> Urgent (front of queue)</label>
+        <button class="primary" id="createBtn">Create task</button>
+      </div>
+      <div id="formMsg"></div>
+    </div>
+    <div class="card">
+      <h2>Activity</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <div class="robots" id="robots"></div>
+
+  <div class="bottom">
+    <div class="card">
+      <h2>Tasks</h2>
+      <table>
+        <thead><tr><th>#</th><th>Status</th><th>Pickup</th><th>Drop-off</th><th>Robot</th><th>Age</th><th></th></tr></thead>
+        <tbody id="tasks"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>How tasks get assigned</h2>
+      <p style="color:var(--muted);margin:0;font-size:13px">
+        <b style="color:var(--text)">Auto-assign</b>: the oldest waiting task goes to the nearest idle robot that has
+        enough battery to finish it and still reach a charger.<br><br>
+        <b style="color:var(--text)">Pinned</b> (📌): you chose the robot. The task waits until that robot is idle,
+        even if others are free.<br><br>
+        <b style="color:var(--text)">Urgent</b>: jumps to the front of the queue.
+      </p>
+    </div>
+  </div>
+</main>
+
+<div id="offline"><div><h2>Dashboard server not running</h2>
+  <p>In Terminal, run <code>python dashboard.py</code> in the project folder.</p></div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let layout = null, state = null, pickup = null, hover = null;
+const STATE_TEXT = { idle:"idle", to_pickup:"to pickup", loading:"picking", to_drop:"delivering",
+  unloading:"dropping off", to_charger:"to charger", charging:"charging" };
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} :
+    { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+// ---------- names for cells ----------
+const dropName = c => "P" + (layout.drops.findIndex(d => d[0] === c[0] && d[1] === c[1]) + 1);
+const cellName = c => `row ${c[0]}, col ${c[1]}`;
+
+// ---------- map ----------
+const canvas = $("map"), ctx = canvas.getContext("2d");
+let cell = 30;
+function sizeCanvas() {
+  const cols = layout.map[0].length, rows = layout.map.length;
+  const w = canvas.parentElement.clientWidth - 32;
+  cell = Math.floor(w / cols);
+  const dpr = devicePixelRatio || 1;
+  canvas.width = cols * cell * dpr; canvas.height = rows * cell * dpr;
+  canvas.style.width = cols * cell + "px"; canvas.style.height = rows * cell + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+const isPickup = c => layout.pickups.some(p => p[0] === c[0] && p[1] === c[1]);
+const cellAt = e => {
+  const r = canvas.getBoundingClientRect();
+  return [Math.floor((e.clientY - r.top) / cell), Math.floor((e.clientX - r.left) / cell)];
+};
+canvas.addEventListener("mousemove", e => { const c = cellAt(e); hover = isPickup(c) ? c : null; });
+canvas.addEventListener("mouseleave", () => hover = null);
+canvas.addEventListener("click", e => {
+  const c = cellAt(e);
+  if (!isPickup(c)) { msg("Pick a light cell right next to a rack.", true); return; }
+  pickup = c; showPickup(); msg("");
+});
+
+function draw() {
+  if (!layout) return;
+  ctx.fillStyle = "#0f141b";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const C = { ".":"#1a212b", "#":"#7a5a3c", "P":"#2f6b33", "C":"#7a6122", "S":"#1f2a38" };
+  layout.map.forEach((row, r) => [...row].forEach((ch, c) => {
+    ctx.fillStyle = C[ch] || "#1a212b";
+    ctx.fillRect(c * cell, r * cell, cell - 1, cell - 1);
+    if (ch === "P" || ch === "C") {
+      ctx.fillStyle = ch === "P" ? "#8fe39a" : "#ffd36b";
+      ctx.font = `600 ${cell * .38}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(ch === "P" ? dropName([r, c]) : "⚡", c * cell + cell / 2, r * cell + cell / 2);
+    }
+  }));
+  const ring = (c, color, w = 2) => { ctx.strokeStyle = color; ctx.lineWidth = w;
+    ctx.strokeRect(c[1] * cell + 4, c[0] * cell + 4, cell - 9, cell - 9); };
+  if (hover) ring(hover, "#ffffff55");
+  if (state) {
+    for (const o of state.orders) if (o.status === "waiting") ring(o.pickup, "#b6f542");
+    for (const r of state.robots) {
+      const order = state.orders.find(o => o.id === r.order);
+      if (order && order.status === "assigned") ring(order.pickup, r.color, 3);
+      const pts = [[r.y, r.x], ...r.path];
+      if (pts.length > 1) {
+        ctx.strokeStyle = r.color; ctx.lineWidth = 3; ctx.globalAlpha = .8; ctx.beginPath();
+        pts.forEach(([y, x], i) => ctx[i ? "lineTo" : "moveTo"](x * cell + cell / 2, y * cell + cell / 2));
+        ctx.stroke(); ctx.globalAlpha = 1;
+      }
+    }
+    for (const r of state.robots) {
+      const x = r.x * cell + cell / 2, y = r.y * cell + cell / 2;
+      ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(x, y, cell * .36, 0, Math.PI * 2); ctx.fill();
+      if (r.paused) { ctx.strokeStyle = "#e5534b"; ctx.lineWidth = 3; ctx.stroke(); }
+      if (r.state === "to_drop" || r.state === "unloading") {
+        ctx.fillStyle = "#e8c98f"; const s = cell * .28; ctx.fillRect(x - s / 2, y - s / 2, s, s);
+      }
+      ctx.fillStyle = "#fff"; ctx.font = `600 ${cell * .3}px sans-serif`; ctx.textAlign = "center";
+      ctx.fillText(r.name.replace("AMR-", ""), x, y - cell * .5);
+    }
+  }
+  if (pickup) ring(pickup, "#3fc1c9", 3);
+}
+
+// ---------- task form ----------
+function msg(text, bad) { $("formMsg").textContent = text; $("formMsg").style.color = bad ? "var(--bad)" : "var(--good)"; }
+function showPickup() {
+  $("pickupBox").textContent = pickup ? cellName(pickup) : "Random rack (or click the map)";
+  $("pickupBox").classList.toggle("set", !!pickup);
+}
+$("clearPickup").onclick = () => { pickup = null; showPickup(); };
+$("createBtn").onclick = async () => {
+  try {
+    const o = await api("/api/orders", { pickup, drop: JSON.parse($("dropSel").value || "null"),
+      robot: $("robotSel").value || null, urgent: $("urgentChk").checked });
+    msg(`Task #${o.id} created` + (o.requested ? `, pinned to ${o.requested}` : ", auto-assign"));
+    pickup = null; showPickup(); $("urgentChk").checked = false;
+  } catch (e) { msg(e.message, true); }
+};
+
+// ---------- header controls ----------
+$("runBtn").onclick = () => api("/api/settings", { running: !state.running });
+$("speedSel").onchange = e => api("/api/settings", { speed: +e.target.value });
+$("autoChk").onchange = e => api("/api/settings", { auto: e.target.checked });
+
+// ---------- robots ----------
+// Cards are built once, then only their text is updated, so buttons never
+// disappear under your mouse while you click them.
+function buildRobotCards(robots) {
+  $("robots").innerHTML = robots.map((r, n) => `<div class="card robot" id="rb${n}">
+    <div class="top"><span class="dot" style="background:${r.color}"></span><span class="name">${r.name}</span>
+      <span class="badge" data-f="badge"></span></div>
+    <div class="bat"><i data-f="bar"></i></div>
+    <div class="meta"><span data-f="bat"></span><span data-f="task"></span></div>
+    <div class="meta"><span data-f="done"></span><span data-f="dist"></span></div>
+    <div class="actions">
+      <button class="small" data-robot="${r.name}" data-f="pause"></button>
+      <button class="small" data-robot="${r.name}" data-action="charge" data-f="charge">Charge</button>
+      <button class="small" data-robot="${r.name}" data-action="home" data-f="home">Go home</button>
+      <button class="small" data-assign="${r.name}">Assign task</button>
+    </div></div>`).join("");
+}
+function updateRobotCard(r, n) {
+  const el = $("rb" + n), f = name => el.querySelector(`[data-f="${name}"]`);
+  const cls = r.paused ? "paused" : r.state.includes("charg") ? "charge" : r.state !== "idle" ? "busy" : "";
+  f("badge").className = "badge " + cls;
+  f("badge").textContent = r.paused ? "paused" : STATE_TEXT[r.state] || r.state;
+  f("bar").style.width = r.battery + "%";
+  f("bar").style.background = r.battery < 30 ? "var(--bad)" : r.battery < 50 ? "var(--warn)" : "var(--good)";
+  f("bat").textContent = `Battery ${Math.round(r.battery)}%`;
+  f("task").textContent = r.order ? "Task #" + r.order : "No task";
+  f("done").textContent = `${r.done} delivered`;
+  f("dist").textContent = `${Math.round(r.distance)} m driven`;
+  f("pause").dataset.action = r.paused ? "resume" : "pause";
+  f("pause").textContent = r.paused ? "Resume" : "Pause";
+  f("charge").disabled = f("home").disabled = r.state !== "idle";
+}
+$("robots").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.assign) {
+    $("robotSel").value = b.dataset.assign;
+    msg(`Robot set to ${b.dataset.assign}. Choose a pickup and press Create task.`);
+    $("createBtn").scrollIntoView({ block:"center", behavior:"smooth" }); return;
+  }
+  try { const r = await api("/api/command", { robot: b.dataset.robot, action: b.dataset.action }); msg(r.message); }
+  catch (err) { msg(err.message, true); }
+});
+
+// ---------- tasks ----------
+$("tasks").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-cancel]"); if (!b) return;
+  try { await api("/api/cancel", { id: +b.dataset.cancel }); } catch (err) { msg(err.message, true); }
+});
+
+// ---------- refresh loop ----------
+function render() {
+  const s = state.stats;
+  $("clock").textContent = `t = ${Math.floor(state.time)}s`;
+  $("runBtn").textContent = state.running ? "Pause" : "Resume";
+  $("autoChk").checked = state.auto;
+  $("kDone").textContent = s.done;
+  $("kRate").textContent = s.per_min.toFixed(1);
+  $("kAvg").textContent = s.done ? s.avg_order_s.toFixed(0) + "s" : "–";
+  $("kWait").textContent = s.waiting;
+  $("kBat").textContent = Math.round(state.robots.reduce((a, r) => a + r.battery, 0) / state.robots.length) + "%";
+  state.robots.forEach(updateRobotCard);
+  $("tasks").innerHTML = state.orders.map(o => `<tr>
+    <td>${o.id}${o.urgent ? " ⚡" : ""}</td><td><span class="st ${o.status}">${o.status}</span></td>
+    <td>${cellName(o.pickup)}</td><td>${dropName(o.drop)}</td>
+    <td>${o.robot || (o.requested ? "" : "<span style='color:var(--muted)'>auto</span>")}${o.requested ? " 📌" + (o.robot ? "" : " " + o.requested) : ""}</td>
+    <td>${Math.round(o.age)}s</td>
+    <td>${o.status === "waiting" ? `<button class="small" data-cancel="${o.id}">Cancel</button>` : ""}</td></tr>`).join("")
+    || `<tr><td colspan="7" style="color:var(--muted)">No tasks yet</td></tr>`;
+  $("log").innerHTML = state.log.map(l => `<div><span>${Math.floor(l.t)}s</span>${l.text}</div>`).join("");
+}
+
+async function poll() {
+  try {
+    state = await api("/api/state");
+    $("offline").style.display = "none";
+    render();
+  } catch { $("offline").style.display = "grid"; }
+  setTimeout(poll, 200);
+}
+
+(async function start() {
+  try { layout = await api("/api/layout"); }
+  catch { $("offline").style.display = "grid"; setTimeout(start, 1000); return; }
+  $("whName").textContent = layout.name;
+  $("dropSel").innerHTML = `<option value="">Any pick station</option>` +
+    layout.drops.map(d => `<option value='${JSON.stringify(d)}'>${dropName(d)}</option>`).join("");
+  const first = await api("/api/state");
+  $("robotSel").innerHTML = `<option value="">Auto-assign (nearest free robot)</option>` +
+    first.robots.map(r => `<option>${r.name}</option>`).join("");
+  buildRobotCards(first.robots);
+  showPickup(); sizeCanvas(); addEventListener("resize", sizeCanvas);
+  (function frame() { draw(); requestAnimationFrame(frame); })();
+  poll();
+})();
+</script>
+</body>
+</html>

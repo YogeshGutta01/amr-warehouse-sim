@@ -24,7 +24,27 @@ def run(minutes=10, dt=0.05, seed=1):
     return sim, min_gap, longest_wait, lowest_battery
 
 
+def test_manager_controls():
+    """Step 3: a task pinned to a paused robot waits, even when others are free."""
+    sim = Simulation(Warehouse("warehouse.json"), order_interval=None)
+    amr2 = sim.robots[1]
+    sim.command(amr2, "pause")
+    order = sim.add_order(robot="AMR-2")
+    for _ in range(100):
+        sim.step(0.05)
+    assert order.robot is None, "pinned task went to the wrong robot"
+    sim.command(amr2, "resume")
+    while order.done is None and sim.time < 120:
+        sim.step(0.05)
+    assert order.robot == "AMR-2" and order.done, "pinned task was not delivered by AMR-2"
+    urgent = sim.add_order(urgent=True)
+    assert sim.waiting[0] is urgent, "urgent task is not first in the queue"
+    assert sim.cancel_order(urgent.id) and urgent not in sim.waiting
+    print("manager controls: pin, pause/resume, urgent, cancel all work")
+
+
 if __name__ == "__main__":
+    test_manager_controls()
     for seed in (1, 2, 3):
         sim, gap, wait, battery = run(seed=seed)
         s = sim.stats()

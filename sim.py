@@ -1,4 +1,4 @@
-"""Step 2: the fleet manager.
+"""Step 2: the fleet manager.  (Step 3 adds manual tasks and robot commands.)
 
 This file has no drawing, so it can run fast in tests. main.py draws it.
 
@@ -33,9 +33,21 @@ class Order:
     pickup: tuple
     drop: tuple
     created: float
-    robot: str = None
+    robot: str = None  # the robot doing it
+    requested: str = None  # a robot the manager picked by hand (None = auto-assign)
+    urgent: bool = False
     picked: float = None
     done: float = None
+
+    @property
+    def status(self):
+        if self.done is not None:
+            return "done"
+        if self.picked is not None:
+            return "delivering"
+        if self.robot:
+            return "assigned"
+        return "waiting"
 
 
 class Simulation:
@@ -61,16 +73,30 @@ class Simulation:
         self.charges = 0
 
     # 1. orders ------------------------------------------------------------
-    def add_order(self, pickup=None):
-        order = Order(self.next_id, pickup or self.rng.choice(self.pickups),
-                      self.rng.choice(self.wh.cells_of["P"]), self.time)
+    def add_order(self, pickup=None, drop=None, robot=None, urgent=False):
+        """Create an order. Step 3: the dashboard can choose the pickup, the
+        drop station, a specific robot, and mark it urgent (front of the queue)."""
+        order = Order(self.next_id, tuple(pickup or self.rng.choice(self.pickups)),
+                      tuple(drop or self.rng.choice(self.wh.cells_of["P"])), self.time,
+                      requested=robot, urgent=urgent)
         self.next_id += 1
-        self.waiting.append(order)
+        if urgent:
+            self.waiting.appendleft(order)
+        else:
+            self.waiting.append(order)
         return order
+
+    def cancel_order(self, order_id):
+        """Only orders no robot has started can be cancelled."""
+        for order in self.waiting:
+            if order.id == order_id:
+                self.waiting.remove(order)
+                return True
+        return False
 
     # 2. task allocation ---------------------------------------------------
     def available(self, robot):
-        return robot.state == "idle" and robot.battery >= LOW_BATTERY
+        return robot.state == "idle" and robot.battery >= LOW_BATTERY and not robot.paused
 
     def route_len(self, a, b):
         path = astar(self.wh, a, b)
@@ -81,14 +107,18 @@ class Simulation:
 
         A robot only takes a job if it can finish it AND still reach a charger
         with RESERVE % left, so no robot ever runs flat in an aisle.
+        An order the manager pinned to one robot waits for that robot only.
         """
-        while self.waiting:
-            order = self.waiting[0]
+        for order in list(self.waiting):
+            if not any(self.available(r) for r in self.robots):
+                return  # every robot is busy; orders keep waiting
             job = self.route_len(order.pickup, order.drop)
             to_charger = min(self.route_len(order.drop, c) for c in self.chargers)
             best, best_len = None, None
             for robot in self.robots:
                 if not self.available(robot):
+                    continue
+                if order.requested and robot.name != order.requested:
                     continue
                 to_pickup = self.route_len(robot.next or robot.at, order.pickup)
                 if to_pickup is None:
@@ -99,8 +129,8 @@ class Simulation:
                 if best is None or to_pickup < best_len:
                     best, best_len = robot, to_pickup
             if best is None:
-                return  # every robot is busy; the order keeps waiting
-            self.waiting.popleft()
+                continue  # no robot can take this one yet; try the next order
+            self.waiting.remove(order)
             self.active.append(order)
             order.robot = best.name
             best.order = order
@@ -108,6 +138,26 @@ class Simulation:
             best.go_to(self.wh, order.pickup)
 
     # 3. battery -----------------------------------------------------------
+    # manager commands (from the dashboard) ----------------------------------
+    def command(self, robot, action):
+        """Returns a short message saying what happened."""
+        if action == "pause":
+            robot.paused = True
+            return f"{robot.name} paused"
+        if action == "resume":
+            robot.paused = False
+            return f"{robot.name} resumed"
+        if robot.state != "idle":
+            return f"{robot.name} is busy ({robot.state}); try again when it is idle"
+        if action == "charge":
+            if self.send_to_charger(robot):
+                return f"{robot.name} going to charge"
+            return "no charger free right now"
+        if action == "home":
+            robot.go_to(self.wh, robot.home)
+            return f"{robot.name} going home"
+        return f"unknown action {action}"
+
     def send_to_charger(self, robot):
         free = [c for c in self.chargers if c not in self.charger_user]
         if not free:
@@ -186,6 +236,8 @@ class Simulation:
             self.next_order_at += self.order_interval
         self.assign_orders()
         for robot in self.robots:
+            if robot.paused:  # stopped by the manager: holds its cell, does nothing
+                continue
             self.update_task(robot, dt)
             robot.update(dt, self.traffic)
             self.unblock(robot)

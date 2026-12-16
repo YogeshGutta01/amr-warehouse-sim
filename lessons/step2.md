@@ -67,4 +67,4 @@ The first version of this step let any robot above 30% take a job, and robots ra
 4. Turn off charging by setting `LOW_BATTERY = 0` and `RESERVE = 0`. What happens?
 
 ## Next: Step 3
-Smarter planning: robots that plan in space *and* time (so they plan around each other instead of reacting), and comparing warehouse layouts by throughput.
+A fleet manager dashboard in the browser, where you create tasks and assign them to robots.

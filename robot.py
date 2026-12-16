@@ -33,6 +33,7 @@ class Robot:
         self.waited = 0.0  # seconds blocked since we last tried a new route
         self.stuck = 0.0  # seconds blocked in total since we last moved
         self.patience = 1.0  # how long to wait before planning around the block
+        self.paused = False  # set by the manager from the dashboard
 
     @property
     def cell(self):
