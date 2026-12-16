@@ -72,8 +72,8 @@ def check(data):
             errors.append(f"Add at least {what} ({ch}).")
     if counts["storage"] == 0:
         errors.append("Add racks (#) with aisle cells beside them: those are the storage locations.")
-    if n("X") > 1 or n("Y") > 1:
-        warnings.append("Only the first wrapper infeed X and outfeed Y are used.")
+    if n("X") != n("Y"):
+        warnings.append("Each wrapper needs one infeed X and one outfeed Y on its right: unpaired ones are not used.")
     robots = n("u") + n("k") + n("r")
     if robots and n("C") < math.ceil(robots / 3):
         warnings.append(f"{n('C')} chargers for {robots} robots: about one per 3 robots avoids queues.")

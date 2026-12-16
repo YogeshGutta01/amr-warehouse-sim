@@ -20,7 +20,7 @@ the automatic dispatcher never plans to use the same pallet or spot.
 """
 from dataclasses import dataclass
 
-ROLE_OF = {"putaway": "putaway", "wrap": "wrap", "unwrap": "wrap"}
+ROLE_OF = {"putaway": "putaway", "extract": "putaway", "wrap": "wrap", "unwrap": "wrap"}
 
 
 @dataclass
@@ -75,6 +75,18 @@ class ManualQueue:
                         raise ValueError(f"buffer spot {name(dest)} isn't free")
                 else:
                     raise ValueError("a putaway goes to an empty storage location or buffer spot")
+        elif kind == "extract":  # Step 8: take an empty pallet out of storage
+            if source not in sim.empties:
+                raise ValueError("choose a storage location that holds an empty pallet")
+            if source in sim.claimed:
+                raise ValueError(f"a robot is already fetching the empty pallet on {name(source)}")
+            if dest is not None and dest not in sim.drops:
+                raise ValueError("an empty pallet goes to an empty-pallet drop location")
+            sim.claimed.add(source)
+            task = ManualTask(self.next_id, kind, robot or None, source, dest, sim.time)
+            self.next_id += 1
+            self.tasks.insert(0, task) if first else self.tasks.append(task)
+            return task
         elif kind == "wrap":
             if source not in sim.prewrap or sim.prewrap[source] is None:
                 raise ValueError("choose a pre-wrap STP that has a pallet")
@@ -82,9 +94,12 @@ class ManualQueue:
                 raise ValueError(f"the pallet on {name(source)} is already being moved")
             dest = None  # always the wrapper infeed
         else:  # unwrap
-            source = sim.outfeed_cell
-            if source in sim.claimed or any(t.kind == "unwrap" and t.status == "waiting" for t in self.tasks):
-                raise ValueError("a robot is already on its way to the wrapper outfeed")
+            # the wrapper with a pallet in it (or about to have one) that nobody is fetching yet
+            queued = {t.source for t in self.tasks if t.kind == "unwrap" and t.status == "waiting"}
+            free = [w for w in sim.wrappers if w.outfeed_cell not in sim.claimed and w.outfeed_cell not in queued]
+            if not free:
+                raise ValueError("robots are already on their way to every wrapper outfeed")
+            source = min(free, key=lambda w: (w.outfeed is None, w.wrapping is None)).outfeed_cell
             if dest is not None and (dest not in sim.postwrap or sim.postwrap[dest] or dest in sim.claimed):
                 raise ValueError("choose a free post-wrap STP")
         sim.claimed.add(source)
@@ -132,7 +147,8 @@ class ManualQueue:
         sim = self.sim
         busy = set()  # robots given a task in this pass
         for task in [t for t in self.tasks if t.status == "waiting"]:
-            if task.kind == "unwrap" and sim.outfeed is None and sim.wrapping is None:
+            wr = next((w for w in sim.wrappers if w.outfeed_cell == task.source), None)
+            if task.kind == "unwrap" and wr.outfeed is None and wr.wrapping is None:
                 task.note = "waiting for a pallet in the wrapper"
                 continue
             role = ROLE_OF[task.kind]
@@ -152,11 +168,20 @@ class ManualQueue:
                     task.note = "storage and buffer are full"
                     continue
                 sim.claimed.add(task.dest)
-            cells = [task.source] + [task.dest or sim.infeed_cell]
+            if task.kind == "extract":
+                cells = [task.source, task.dest or sim.free_drop(task.source) or task.source]
+            else:
+                cells = [task.source] + [task.dest or sim.wrappers[0].infeed_cell]
             robot = sim.pick_robot(cands, task.source, cells)
             if robot is None:
                 task.note = "battery too low for this trip: charging first"
                 continue
+            if task.kind == "extract":
+                sim.claimed.discard(task.source)  # extract_stops claims it again
+                if task.dest is None and sim.free_drop(task.source) is None:
+                    sim.claimed.add(task.source)
+                    task.note = "every empty-pallet drop is full"
+                    continue
             busy.add(robot.name)
             task.status, task.started, task.ran_on, task.note = "running", sim.time, robot.name, ""
             sim.start_manual(robot, task)
@@ -178,7 +203,7 @@ class ManualQueue:
     # ---- for the dashboard ----------------------------------------------------
     def json(self, task):
         sim = self.sim
-        what = {"putaway": "Put away", "wrap": "Wrap", "unwrap": "Unload wrapper"}[task.kind]
+        what = {"putaway": "Put away", "extract": "Extract empty pallet", "wrap": "Wrap", "unwrap": "Unload wrapper"}[task.kind]
         return {"id": task.id, "kind": task.kind, "what": what, "robot": task.robot, "ran_on": task.ran_on,
                 "source": sim.place_name(task.source), "dest": "wrapper" if task.kind == "wrap" else sim.place_name(task.dest) if task.dest else "auto",
                 "status": task.status, "note": task.note, "age": round(sim.time - task.created)}

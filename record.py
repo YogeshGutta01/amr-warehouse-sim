@@ -52,11 +52,12 @@ def record(seconds=300, layout_path=LAYOUT, out="viewer/replay.js"):
                 "B": [pallet_code(p) for p in sim.buffer.values()],
                 "W": [pallet_code(p) for p in sim.prewrap.values()],
                 "Z": [pallet_code(p) for p in sim.postwrap.values()],
-                "X": [pallet_code(sim.infeed)],
-                "Y": [pallet_code(sim.outfeed)],
+                "X": [pallet_code(w.infeed) for w in sim.wrappers],
+                "Y": [pallet_code(w.outfeed) for w in sim.wrappers],
             },
+            "el": [list(c) for c in sim.empties],  # storage locations holding an empty pallet
             "e": [sim.palomat_stock] + list(sim.drops.values()) if sim.palomat else [],  # empty-pallet stacks (Step 8)
-            "w": round(1 - sim.wrapping[1] / sim.cfg["wrap_seconds"], 2) if sim.wrapping else -1,
+            "w": [round(1 - w.wrapping[1] / sim.cfg["wrap_seconds"], 2) if w.wrapping else -1 for w in sim.wrappers],
             "s": [sim.count["orders_picked"], sim.count["wrapped"], sim.count["shipped"],
                   len(sim.done_tasks), sim.count["stored"]],
         })
@@ -66,8 +67,8 @@ def record(seconds=300, layout_path=LAYOUT, out="viewer/replay.js"):
         "robots": [{"name": r.name, "role": r.role, "color": "#%02x%02x%02x" % r.color}
                    for r in sim.robots],
         "places": {"I": [list(c) for c in sim.docks], "B": [list(c) for c in sim.buffer], "W": [list(c) for c in sim.prewrap],
-                   "Z": [list(c) for c in sim.postwrap], "X": [list(sim.infeed_cell)],
-                   "Y": [list(sim.outfeed_cell)]},
+                   "Z": [list(c) for c in sim.postwrap], "X": [list(w.infeed_cell) for w in sim.wrappers],
+                   "Y": [list(w.outfeed_cell) for w in sim.wrappers]},
         "stacks": ([list(sim.palomat)] + [list(c) for c in sim.drops]) if sim.palomat else [],
         "stack_max": [sim.cfg["palomat_capacity"]] + [sim.cfg["empty_stack"]] * len(sim.drops),
         "fps": 1 / (DT * SAMPLE_EVERY),

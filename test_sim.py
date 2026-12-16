@@ -256,6 +256,16 @@ def test_palomat():
     tasks = len(sim.done_tasks) + len(sim.active_tasks)
     assert taken >= len(sim.done_tasks) > 20, (taken, len(sim.done_tasks))
     assert sim.count["empties"] > 5, sim.count["empties"]
+    # an extraction assigned by hand goes to the chosen robot
+    sim.cfg["max_empty_jobs"] = 0  # stop automatic extraction so one waits for us
+    while not (sim.empties - sim.claimed):
+        sim.step(0.05)
+    loc = sorted(sim.empties - sim.claimed)[0]
+    task = sim.manual.add("extract", loc, None, "PUT-2", first=True)
+    while task.status != "done" and sim.time < 60 * 60:
+        sim.step(0.05)
+    assert task.status == "done" and task.ran_on == "PUT-2" and loc not in sim.empties, task
+    assert any(e["loc"] == loc and e["manual"] for e in sim.extracted)
     for loc in sim.empties:  # a location holding an empty pallet is never offered for putaway
         assert loc not in sim.empty_locations()
     print(f"palomat: {taken} empty pallets handed out for {tasks} pick tasks, "

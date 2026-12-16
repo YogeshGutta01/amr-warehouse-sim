@@ -88,10 +88,24 @@ class Job:
     kind: str
     stops: list
     index: int = 0
+    wrapper: object = None  # for wrap jobs: which wrapper the pallet goes to
 
     @property
     def stop(self):
         return self.stops[self.index]
+
+
+@dataclass
+class Wrapper:
+    """One stretch-wrapper machine (Step 9: a warehouse can have several).
+    A wrap robot puts a pallet on its infeed (X); it is wrapped, then waits on the
+    outfeed (Y) until a wrap robot takes it to a post-wrap STP."""
+    name: str
+    infeed_cell: tuple
+    outfeed_cell: tuple
+    infeed: object = None
+    outfeed: object = None
+    wrapping: list = None  # [pallet, seconds left]
 
 
 @dataclass
@@ -137,10 +151,15 @@ class OpsSimulation(Simulation):
         self.buffer = {c: None for c in warehouse.cells_of.get("B", [])}  # overflow for putaway
         self.prewrap = {c: None for c in warehouse.cells_of.get("W", [])}
         self.postwrap = {c: None for c in warehouse.cells_of.get("Z", [])}
-        self.infeed_cell = warehouse.cells_of["X"][0]
-        self.outfeed_cell = warehouse.cells_of["Y"][0]
-        self.infeed = self.outfeed = None
-        self.wrapping = None  # [pallet, seconds left]
+        # wrappers: each infeed X is paired with the nearest outfeed Y on its right
+        outs = list(warehouse.cells_of["Y"])
+        self.wrappers = []
+        for i, x in enumerate(sorted(warehouse.cells_of["X"]), 1):
+            if not outs:
+                break
+            y = min(outs, key=lambda c: (c[0] != x[0], c[1] < x[1], abs(c[0] - x[0]) + abs(c[1] - x[1])))
+            outs.remove(y)
+            self.wrappers.append(Wrapper(f"WRAPPER{i}" if i > 1 or len(warehouse.cells_of["X"]) > 1 else "WRAPPER", x, y))
         self.claimed = set()  # cells a robot is already on its way to use
         self.tasks = deque()  # pick tasks waiting for a picker
         self.active_tasks = []
@@ -159,7 +178,10 @@ class OpsSimulation(Simulation):
         self.book = OrderBook(self)
         # Step 7: tasks a person assigns by hand, and short names for places
         self.manual = ManualQueue(self)
-        self.names = {self.outfeed_cell: "wrapper outfeed", self.infeed_cell: "wrapper infeed"}
+        self.names = {}
+        for w in self.wrappers:
+            self.names[w.infeed_cell] = f"{w.name} infeed"
+            self.names[w.outfeed_cell] = f"{w.name} outfeed"
         for places, prefix in ((self.docks, "IN"), (self.buffer, "BUF"), (self.prewrap, "PRE"), (self.postwrap, "POST")):
             for i, c in enumerate(sorted(places), 1):
                 self.names[c] = f"{prefix}{i}"
@@ -176,6 +198,9 @@ class OpsSimulation(Simulation):
                 if n:
                     self.stock[loc] = rng.randint(1, n)
         self.empties = set()  # storage locations holding an empty pallet that must be taken away
+        self.empty_since = {}  # when each one was emptied
+        self.extractions = {}  # location -> extraction task in progress
+        self.extracted = deque(maxlen=20)  # the last finished extractions
         self.pending_drop = {}  # empty pallets on their way to each drop
         for i, c in enumerate(sorted(self.drops), 1):
             self.names[c] = f"EMPTY{i}"
@@ -328,17 +353,18 @@ class OpsSimulation(Simulation):
 
     # ---- the wrapper machine and the trucks -------------------------------
     def run_wrapper(self, dt):
-        if self.wrapping is None and self.infeed and self.outfeed is None:
-            self.wrapping = [self.infeed, self.cfg["wrap_seconds"]]
-            self.book.event(self.orders_of(self.infeed), "wrapping")
-            self.infeed = None
-        if self.wrapping:
-            self.wrapping[1] -= dt
-            if self.wrapping[1] <= 0 and self.outfeed is None:
-                self.outfeed = self.wrapping[0]
-                self.outfeed.wrapped = True
-                self.wrapping = None
-                self.count["wrapped"] += 1
+        for w in self.wrappers:
+            if w.wrapping is None and w.infeed and w.outfeed is None:
+                w.wrapping = [w.infeed, self.cfg["wrap_seconds"]]
+                self.book.event(self.orders_of(w.infeed), "wrapping")
+                w.infeed = None
+            if w.wrapping:
+                w.wrapping[1] -= dt
+                if w.wrapping[1] <= 0 and w.outfeed is None:
+                    w.outfeed = w.wrapping[0]
+                    w.outfeed.wrapped = True
+                    w.wrapping = None
+                    self.count["wrapped"] += 1
 
     def ship(self):
         for cell, pallet in self.postwrap.items():
@@ -457,38 +483,55 @@ class OpsSimulation(Simulation):
                 last]))
 
     def assign_empties(self):
+        """Extraction tasks: a putaway robot takes an empty pallet out of storage."""
         if not self.drops:
             return
-        hs, cap = self.cfg["handle_seconds"], self.cfg["empty_stack"]
         busy = sum(1 for r in self.robots if r.job and r.job.kind == "empty")
-        for loc in sorted(self.empties - self.claimed, key=lambda c: c):
+        for loc in sorted(self.empties - self.claimed):
             if busy >= self.cfg["max_empty_jobs"]:
                 return
-            space = {d: cap - n - self.pending_drop.get(d, 0) for d, n in self.drops.items()}
-            drop = self.nearest([d for d, room in space.items() if room > 0], loc)
+            drop = self.free_drop(loc)
             if drop is None:
                 return  # every drop is full: the palomat must take some first
             robot = self.pick_robot(self.free_robots("putaway"), loc, [loc, drop])
             if robot is None:
                 return
             busy += 1
-            self.claimed.add(loc)
-            self.pending_drop[drop] = self.pending_drop.get(drop, 0) + 1
+            self.start_job(robot, Job("empty", self.extract_stops(robot, loc, drop)))
 
-            def lift(r, loc=loc):
-                r.carrying = self.new_pallet("empty", 0)
-                self.empties.discard(loc)
-                self.claimed.discard(loc)
+    def free_drop(self, loc):
+        cap = self.cfg["empty_stack"]
+        room = [d for d, n in self.drops.items() if cap - n - self.pending_drop.get(d, 0) > 0]
+        return self.nearest(room, loc)
 
-            def stack(r, drop=drop):
-                r.carrying = None
-                self.drops[drop] += 1
-                self.pending_drop[drop] -= 1
-                self.count["empties"] += 1
+    def extract_stops(self, robot, loc, drop, done=None, note=""):
+        """Storage location -> empty-pallet drop. Claims both and records the extraction."""
+        hs = self.cfg["handle_seconds"]
+        self.claimed.add(loc)
+        self.pending_drop[drop] = self.pending_drop.get(drop, 0) + 1
+        ex = {"loc": loc, "drop": drop, "robot": robot.name, "status": "on the way", "since": self.time,
+              "found": self.empty_since.get(loc, self.time), "manual": bool(note)}
+        self.extractions[loc] = ex
 
-            self.start_job(robot, Job("empty", [
-                Stop(loc, f"to {self.place_name(loc)} for an empty pallet", "lifting empty pallet", hs, lift),
-                Stop(drop, f"to {self.place_name(drop)}", "stacking empty pallet", hs, stack)]))
+        def lift(r):
+            r.carrying = self.new_pallet("empty", 0)
+            self.empties.discard(loc)
+            self.claimed.discard(loc)
+            ex["status"] = "carrying to drop"
+
+        def stack(r):
+            r.carrying = None
+            self.drops[drop] += 1
+            self.pending_drop[drop] -= 1
+            self.count["empties"] += 1
+            ex["status"], ex["done"] = "done", self.time
+            self.extractions.pop(loc, None)
+            self.extracted.append(ex)
+            if done:
+                done(drop)
+
+        return [Stop(loc, f"to {self.place_name(loc)} for an empty pallet{note}", "lifting empty pallet", hs, lift),
+                Stop(drop, f"to {self.place_name(drop)}{note}", "stacking empty pallet", hs, stack)]
 
     def run_palomat(self, dt):
         """An operator (or a conveyor) loads stacks from the drop locations into the palomat."""
@@ -564,6 +607,7 @@ class OpsSimulation(Simulation):
                     r.carrying.cases += cases
                     if self.stock[loc] == 0 and self.drops:
                         self.empties.add(loc)  # the location's pallet is now empty
+                        self.empty_since[loc] = self.time
                     task.picked += 1
                 stops.append(Stop(loc, f"to pick {i}/{n}", f"waiting for operator ({i}/{n})",
                                   self.cfg["pick_seconds"], pick))
@@ -592,58 +636,93 @@ class OpsSimulation(Simulation):
 
     def assign_wrapping(self):
         hs = self.cfg["handle_seconds"]
-        # 1st priority: clear the wrapper outfeed so the wrapper never stops
+        # 1st priority: clear each wrapper's outfeed so the wrapper never stops.
         # The robot is sent while the wrapper is still wrapping, so it is already
         # waiting at the outfeed when the pallet comes out.
-        z = next((c for c, p in self.postwrap.items() if p is None and c not in self.claimed), None)
-        if (self.outfeed or self.wrapping) and self.outfeed_cell not in self.claimed and z:
-            robot = self.pick_robot(self.free_robots("wrap"), self.outfeed_cell, [self.outfeed_cell, z])
-            if robot:
-                self.claimed |= {self.outfeed_cell, z}
-
-                def take(r):
-                    r.carrying, self.outfeed = self.outfeed, None
-                    self.claimed.discard(self.outfeed_cell)
-
-                def drop(r, z=z):
-                    r.carrying.post_at = self.time
-                    self.book.event(self.orders_of(r.carrying), "waiting for truck")
-                    self.postwrap[z], r.carrying = r.carrying, None
-                    self.claimed.discard(z)
-
-                self.start_job(robot, Job("unwrap", [
-                    Stop(self.outfeed_cell, "to wrapper outfeed", "lifting wrapped pallet", hs, take,
-                         ready=lambda: self.outfeed is not None),
-                    Stop(z, "to post-wrap STP", "dropping pallet", hs, drop)]))
-        # 2nd: feed the wrapper from a pre-wrap STP. Up to two feeders at once: the
-        # second lifts its pallet and waits at the STP until the infeed is free, so the
+        for wr in self.wrappers:
+            z = next((c for c, p in self.postwrap.items() if p is None and c not in self.claimed), None)
+            if not ((wr.outfeed or wr.wrapping) and wr.outfeed_cell not in self.claimed and z):
+                continue
+            robot = self.pick_robot(self.free_robots("wrap"), wr.outfeed_cell, [wr.outfeed_cell, z])
+            if robot is None:
+                break
+            self.claimed |= {wr.outfeed_cell, z}
+            self.start_job(robot, Job("unwrap", self.unwrap_stops(wr, z, hs)))
+        # 2nd: feed the wrappers from the pre-wrap STPs. Up to two feeders per wrapper:
+        # the second lifts its pallet and waits until the infeed is free, so the
         # wrapper doesn't stand idle while a robot drives over.
-        # Always leave one wrap robot free to clear the outfeed, or the wrapper could
+        # Always leave one wrap robot free to clear outfeeds, or a wrapper could
         # end up waiting on robots that are waiting on the wrapper (a deadlock).
-        feeders = sum(1 for r in self.robots if r.job and r.job.kind == "wrap")
         n_wrap = sum(1 for r in self.robots if r.role == "wrap")
-        if feeders < min(2, max(1, n_wrap - 1)):
+        feeding = {id(w): 0 for w in self.wrappers}
+        for r in self.robots:
+            if r.job and r.job.kind == "wrap" and r.job.wrapper is not None:
+                feeding[id(r.job.wrapper)] += 1
+        while sum(feeding.values()) < max(1, n_wrap - 1):
+            open_ = [w for w in self.wrappers if feeding[id(w)] < 2]
             full = [c for c, p in self.prewrap.items() if p and c not in self.claimed]
-            if full:
-                # most urgent orders first (priority, then due time), then the oldest pallet
-                w = min(full, key=lambda c: (self.book.urgency(self.orders_of(self.prewrap[c])),
-                                             self.prewrap[c].created))
-                robot = self.pick_robot(self.free_robots("wrap"), w, [w, self.infeed_cell])
-                if robot:
-                    self.claimed.add(w)
+            if not open_ or not full:
+                return
+            # most urgent orders first (priority, then due time), then the oldest pallet
+            stp = min(full, key=lambda c: (self.book.urgency(self.orders_of(self.prewrap[c])),
+                                           self.prewrap[c].created))
+            wr = min(open_, key=lambda w: (feeding[id(w)], abs(w.infeed_cell[0] - stp[0]) + abs(w.infeed_cell[1] - stp[1])))
+            robot = self.pick_robot(self.free_robots("wrap"), stp, [stp, wr.infeed_cell])
+            if robot is None:
+                return
+            self.claimed.add(stp)
+            feeding[id(wr)] += 1
+            self.start_job(robot, Job("wrap", self.wrap_stops(stp, wr, hs), wrapper=wr))
 
-                    def take(r, w=w):
-                        r.carrying, self.prewrap[w] = self.prewrap[w], None
-                        self.claimed.discard(w)
+    def wrap_stops(self, stp, wr, hs, done=None, note=""):
+        def take(r):
+            r.carrying, self.prewrap[stp] = self.prewrap[stp], None
+            self.claimed.discard(stp)
 
-                    def load(r):
-                        self.infeed, r.carrying = r.carrying, None
-                        self.claimed.discard(self.infeed_cell)
+        def load(r):
+            wr.infeed, r.carrying = r.carrying, None
+            self.claimed.discard(wr.infeed_cell)
+            if done:
+                done()
 
-                    self.start_job(robot, Job("wrap", [
-                        Stop(w, "to pre-wrap STP", "lifting pallet", hs, take),
-                        Stop(None, "to wrapper infeed", "loading wrapper", hs, load, self.free_infeed,
-                             "holding pallet until the wrapper infeed is free")]))
+        def free_infeed():
+            if wr.infeed is None and wr.infeed_cell not in self.claimed:
+                self.claimed.add(wr.infeed_cell)
+                return wr.infeed_cell
+            return None
+
+        return [Stop(stp, f"to {self.place_name(stp)}{note}", "lifting pallet", hs, take),
+                Stop(None, f"to {wr.name} infeed{note}", "loading wrapper", hs, load, free_infeed,
+                     f"holding pallet until {wr.name} is free")]
+
+    def unwrap_stops(self, wr, z, hs, done=None, note=""):
+        """z: a post-wrap STP already claimed, or None to choose one after lifting."""
+        target = {"z": z}
+
+        def take(r):
+            r.carrying, wr.outfeed = wr.outfeed, None
+            self.claimed.discard(wr.outfeed_cell)
+
+        def choose_post():
+            if target["z"] is None:
+                z2 = next((c for c, p in self.postwrap.items() if p is None and c not in self.claimed), None)
+                if z2:
+                    self.claimed.add(z2)
+                    target["z"] = z2
+            return target["z"]
+
+        def drop(r):
+            r.carrying.post_at = self.time
+            self.book.event(self.orders_of(r.carrying), "waiting for truck")
+            self.postwrap[target["z"]], r.carrying = r.carrying, None
+            self.claimed.discard(target["z"])
+            if done:
+                done(target["z"])
+
+        return [Stop(wr.outfeed_cell, f"to {wr.name} outfeed{note}", "lifting wrapped pallet", hs, take,
+                     ready=lambda: wr.outfeed is not None),
+                Stop(z, f"to post-wrap STP{note}", "dropping pallet", hs, drop, choose_post,
+                     "waiting for a free post-wrap STP")]
 
     def start_manual(self, robot, task):
         """Build the job for a hand-assigned task (see assign.py)."""
@@ -670,51 +749,24 @@ class OpsSimulation(Simulation):
             to = "to storage" if task.dest in self.stock else "to buffer"
             stops = [Stop(task.source, f"to {self.place_name(task.source)} (assigned)", "lifting pallet", hs, take),
                      Stop(task.dest, f"{to} {self.place_name(task.dest)} (assigned)", "putting pallet down", hs, put)]
+        elif task.kind == "extract":
+            def done(drop):
+                task.dest = drop
+                q.finish(task)
+            task.dest = task.dest or self.free_drop(task.source)
+            return self.start_job(robot, Job("empty", self.extract_stops(robot, task.source, task.dest, done, " (assigned)")))
         elif task.kind == "wrap":
-            def take(r, w=task.source):
-                r.carrying, self.prewrap[w] = self.prewrap[w], None
-                self.claimed.discard(w)
-
-            def load(r):
-                self.infeed, r.carrying = r.carrying, None
-                self.claimed.discard(self.infeed_cell)
-                q.finish(task)
-
-            stops = [Stop(task.source, f"to {self.place_name(task.source)} (assigned)", "lifting pallet", hs, take),
-                     Stop(None, "to wrapper infeed (assigned)", "loading wrapper", hs, load, self.free_infeed,
-                          "holding pallet until the wrapper infeed is free")]
+            wr = min(self.wrappers, key=lambda w: sum(1 for r in self.robots if r.job and r.job.wrapper is w))
+            stops = self.wrap_stops(task.source, wr, hs, lambda: q.finish(task), " (assigned)")
+            return self.start_job(robot, Job("wrap", stops, wrapper=wr))
         else:  # unwrap
-            def take(r):
-                r.carrying, self.outfeed = self.outfeed, None
-                self.claimed.discard(self.outfeed_cell)
+            wr = next(w for w in self.wrappers if w.outfeed_cell == task.source)
 
-            def choose_post():
-                if task.dest:
-                    return task.dest
-                z = next((c for c, p in self.postwrap.items() if p is None and c not in self.claimed), None)
-                if z:
-                    self.claimed.add(z)
-                    task.dest = z
-                return z
-
-            def drop(r):
-                r.carrying.post_at = self.time
-                self.book.event(self.orders_of(r.carrying), "waiting for truck")
-                self.postwrap[task.dest], r.carrying = r.carrying, None
-                self.claimed.discard(task.dest)
+            def done(z):
+                task.dest = z
                 q.finish(task)
-
-            stops = [Stop(self.outfeed_cell, "to wrapper outfeed (assigned)", "lifting wrapped pallet", hs, take,
-                          ready=lambda: self.outfeed is not None),
-                     Stop(None, "to post-wrap STP (assigned)", "dropping pallet", hs, drop, choose_post,
-                          "waiting for a free post-wrap STP")]
+            stops = self.unwrap_stops(wr, task.dest, hs, done, " (assigned)")
         self.start_job(robot, Job(task.kind, stops))
-
-    def free_infeed(self):
-        if self.infeed is None and self.infeed_cell not in self.claimed:
-            self.claimed.add(self.infeed_cell)
-            return self.infeed_cell
-        return None
 
     # ---- doing jobs ---------------------------------------------------------
     def start_job(self, robot, job):

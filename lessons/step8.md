@@ -33,3 +33,21 @@ Until now a picker magically had an empty pallet on board when it started a pick
 | `empties_per_truck` | 5 | new empty pallets each truck brings |
 
 Layouts without an `M` work exactly as before.
+
+## Seeing empty pallets in storage, and their extraction tasks
+
+![empty pallets card](step8-empties.jpg)
+
+The **Empty pallets in storage** card lists every storage location that holds an empty pallet:
+- how long it has been empty;
+- its **extraction task**: waiting for a free putaway robot, assigned by hand, a robot on its way, or the robot carrying it to a drop;
+- which putaway robot has it;
+- **📍** to flash the location on the map, and **Extract now** to give the extraction to a robot you choose. It goes to the front of that robot's queue.
+
+**Recently extracted** shows the last ones: where each went, which robot took it, and how long the location stood blocked.
+
+On the live map an empty pallet in storage is a bare wooden pallet with a frame. The frame is **amber** while it waits and **teal** while a robot is extracting it. In 3D it has an amber marker above it.
+
+Each extraction remembers its location, drop, robot and times (`sim.extractions`, `sim.extracted`). A hand-assigned one is a `ManualTask` of kind `extract` (`assign.py`), so it uses the same queue as the other hand-assigned tasks.
+
+The single wrapper was also generalised into a list of `Wrapper`s. Each infeed `X` is paired with the nearest outfeed `Y` on its right, and wrap robots feed whichever wrapper is least busy. That is the first step towards more throughput.

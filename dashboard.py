@@ -191,9 +191,11 @@ class Fleet:
                 "buffer": [[list(c), pallet_json(p)] for c, p in sim.buffer.items()],
                 "prewrap": [[list(c), pallet_json(p)] for c, p in sim.prewrap.items()],
                 "postwrap": [[list(c), pallet_json(p)] for c, p in sim.postwrap.items()],
-                "wrapper": {"infeed": pallet_json(sim.infeed), "outfeed": pallet_json(sim.outfeed),
-                            "wrapping": pallet_json(sim.wrapping[0]) if sim.wrapping else None,
-                            "progress": 1 - sim.wrapping[1] / sim.cfg["wrap_seconds"] if sim.wrapping else 0},
+                "wrappers": [{"name": w.name, "in_cell": list(w.infeed_cell), "out_cell": list(w.outfeed_cell),
+                              "infeed": pallet_json(w.infeed), "outfeed": pallet_json(w.outfeed),
+                              "wrapping": pallet_json(w.wrapping[0]) if w.wrapping else None,
+                              "progress": 1 - w.wrapping[1] / sim.cfg["wrap_seconds"] if w.wrapping else 0}
+                             for w in sim.wrappers],
                 "stock": [[loc[0], loc[1], round(n / cpp, 2)] for loc, n in sim.stock.items()],
                 "log": list(self.log),
                 "layout_file": Path(self.layout_path).name,
@@ -202,9 +204,27 @@ class Fleet:
                 "palomat": {"cell": list(sim.palomat) if sim.palomat else None, "stock": sim.palomat_stock,
                             "capacity": sim.cfg["palomat_capacity"],
                             "drops": [[list(c), n] for c, n in sim.drops.items()], "stack": sim.cfg["empty_stack"],
-                            "empties": [list(c) for c in sim.empties]},  # Step 8
+                            "empties": [list(c) for c in sim.empties],
+                            "extract": self.extract_json()},  # Step 8
                 "claimed": sorted(sim.place_name(c) for c in sim.claimed),  # places a robot is on its way to
             }
+
+    def extract_json(self):
+        """Every empty pallet in storage, and the extraction task for it (Step 8)."""
+        sim, out = self.sim, []
+        manual = {t.source: t for t in sim.manual.tasks if t.kind == "extract" and t.status == "waiting"}
+        for loc in sorted(sim.empties | set(sim.extractions), key=lambda c: sim.empty_since.get(c, 0)):
+            ex, m = sim.extractions.get(loc), manual.get(loc)
+            status = ex["status"] if ex else ("assigned, waiting for " + (m.robot or "a free putaway robot")) if m \
+                else "waiting for a free putaway robot"
+            out.append({"loc": sim.place_name(loc), "cell": list(loc), "age": round(sim.time - sim.empty_since.get(loc, sim.time)),
+                        "status": status, "robot": ex["robot"] if ex else (m.robot if m else None),
+                        "drop": sim.place_name(ex["drop"]) if ex else None, "manual": bool(m or (ex and ex["manual"])),
+                        "can_assign": not ex and not m})
+        done = [{"loc": sim.place_name(e["loc"]), "robot": e["robot"], "drop": sim.place_name(e["drop"]),
+                 "took": round(e["done"] - e["found"]), "ago": round(sim.time - e["done"]), "manual": e["manual"]}
+                for e in reversed(sim.extracted)]
+        return {"open": out, "done": done[:8]}
 
     def layout(self):
         wh = self.sim.wh

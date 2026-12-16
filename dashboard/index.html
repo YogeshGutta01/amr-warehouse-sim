@@ -50,6 +50,8 @@
   td.late { color:var(--bad); font-weight:600; } td.risk { color:var(--warn); } td.ok { color:var(--muted); }
   .prio { font-size:12px; padding:1px 7px; border-radius:9px; background:var(--panel2); }
   .prio.urgent { color:var(--bad); } .prio.high { color:var(--warn); } .prio.low { color:var(--muted); }
+  td.wait { color:var(--warn); } td.busy { color:var(--accent); }
+  .emDone { font-size:12px; color:var(--muted); display:grid; grid-template-columns:1fr 1fr; gap:2px 16px; }
   .mono { font-family:ui-monospace, Menlo, monospace; font-size:12px; }
   body { margin:0; background:var(--bg); color:var(--text);
     font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -283,6 +285,19 @@
 
   <div class="roles full" id="roles"></div>
 
+  <div class="card full" id="emptiesCard" hidden>
+    <div class="ordHead"><h2>Empty pallets in storage</h2>
+      <span class="note" style="color:var(--muted);font-size:12px" id="emCount"></span></div>
+    <div class="hintline">When a pick takes the last case from a location, its empty pallet stays there until a putaway robot extracts it to an empty-pallet drop. The location can't be refilled until then.</div>
+    <div id="emMsg" style="font-size:12px;min-height:18px;margin:6px 0"></div>
+    <table>
+      <thead><tr><th>Location</th><th style="text-align:right">Empty for</th><th>Extraction task</th><th>Robot</th><th></th></tr></thead>
+      <tbody id="emRows"></tbody>
+    </table>
+    <h2 style="margin-top:12px">Recently extracted</h2>
+    <div id="emDone" class="emDone"></div>
+  </div>
+
   <div class="card full" id="ordersCard">
     <div class="ordHead"><h2>Customer orders</h2>
       <span class="note" style="color:var(--muted);font-size:12px">each order is followed from the moment it arrives until its pallet leaves on a truck</span>
@@ -396,13 +411,13 @@ function draw() {
       ctx.fillText(label, c * cell + cell / 2, r * cell + cell * .84); }
   }));
   if (!state) return;
-  const w = state.wrapper, wStart = find("=");
-  if (wStart) {
-    const len = layout.map[wStart[0]].split("=").length - 1, [wr, xs] = wStart;
+  for (const w of state.wrappers || []) {  // each wrapper: the machine between its infeed and outfeed
+    const wr = w.in_cell[0], xs = w.in_cell[1] + 1, len = Math.max(1, w.out_cell[1] - w.in_cell[1] - 1);
     ctx.fillStyle = "#4a5668"; ctx.fillRect(xs * cell, wr * cell + cell * .3, len * cell - 1, cell * .4);
     if (w.wrapping) { ctx.fillStyle = "#9fd3ff"; ctx.fillRect(xs * cell, wr * cell + cell * .3, len * cell * w.progress, cell * .4); }
     ctx.fillStyle = "#fff"; ctx.font = `600 ${cell * .3}px sans-serif`;
-    ctx.fillText(w.wrapping ? `WRAPPING ${Math.round(w.progress * 100)}%` : "WRAPPER", (xs + len / 2) * cell, wr * cell - cell * .3);
+    ctx.fillText(w.wrapping ? `${Math.round(w.progress * 100)}%` : w.name, (xs + len / 2) * cell, wr * cell - cell * .3);
+    pallet(w.in_cell, w.infeed); pallet(w.out_cell, w.outfeed);
   }
   for (const [r, c, f] of state.stock) {  // stock bar at each storage location
     ctx.fillStyle = f > 0 ? "#b08a5c" : "#2a3442";
@@ -419,16 +434,19 @@ function draw() {
     };
     for (const [c, n] of pal.drops) stack(c, n, pal.stack);
     stack(pal.cell, pal.stock, pal.capacity);
-    ctx.strokeStyle = "#9aa4b1"; ctx.lineWidth = 1.5;
-    for (const c of pal.empties) ctx.strokeRect(c[1] * cell + cell * .25, c[0] * cell + cell * .25, cell * .5, cell * .5);
+    // empty pallets left in storage: amber = waiting for a robot, teal = a robot is extracting it
+    const going = new Set((pal.extract ? pal.extract.open : []).filter(e => !e.can_assign).map(e => e.cell.join(",")));
+    for (const c of pal.empties) {
+      const x = c[1] * cell + cell * .18, y = c[0] * cell + cell * .18, s = cell * .64;
+      ctx.fillStyle = "#9c7448"; ctx.fillRect(x, y + s * .55, s, s * .3);  // the bare wooden pallet
+      ctx.strokeStyle = going.has(c.join(",")) ? "#3fc1c9" : "#f2b632"; ctx.lineWidth = 2; ctx.strokeRect(x, y, s, s);
+    }
   }
   for (const [c, p] of state.buffer || []) {  // a full buffer spot: a bigger pallet with a blue frame
     if (!p) continue;
     ctx.strokeStyle = "#5fb4ff"; ctx.lineWidth = 1.5; ctx.strokeRect(c[1] * cell + 1, c[0] * cell + 1, cell - 3, cell - 3);
     pallet(c, p, .74);
   }
-  if (find("X")) pallet(find("X"), w.infeed);
-  if (find("Y")) pallet(find("Y"), w.outfeed);
   if (heat) {  // heatmap overlay: one hue, more opaque = more seconds
     const max = Math.max(1, ...heat.map(h => h[2]));
     for (const [r, c, n] of heat) {
@@ -590,9 +608,15 @@ function render() {
   }
   $("fStore").textContent = state.stock.filter(x => x[2] > 0).length + "/" + state.stock.length;
   $("fPre").textContent = `${full(state.prewrap)}/${state.prewrap.length}`;
-  const w = state.wrapper;
-  $("fWrap").textContent = w.wrapping ? Math.round(w.progress * 100) + "%" : "idle";
-  $("fWrapB").textContent = `infeed ${w.infeed ? "●" : "○"}   outfeed ${w.outfeed ? "●" : "○"}`;
+  const ws = state.wrappers || [];
+  if (ws.length === 1) {
+    const w = ws[0];
+    $("fWrap").textContent = w.wrapping ? Math.round(w.progress * 100) + "%" : "idle";
+    $("fWrapB").textContent = `infeed ${w.infeed ? "●" : "○"}   outfeed ${w.outfeed ? "●" : "○"}`;
+  } else {
+    $("fWrap").textContent = `${ws.filter(w => w.wrapping).length}/${ws.length}`;
+    $("fWrapB").textContent = `wrappers busy · ${ws.filter(w => w.outfeed).length} pallets waiting at outfeeds`;
+  }
   $("fPost").textContent = `${full(state.postwrap)}/${state.postwrap.length}`;
   $("fShip").textContent = s.shipped;
   state.robots.forEach(updateRobot);
@@ -638,5 +662,6 @@ async function poll() {
 <script src="charts.js"></script>
 <script src="orders.js"></script>
 <script src="assign.js"></script>
+<script src="empties.js"></script>
 </body>
 </html>

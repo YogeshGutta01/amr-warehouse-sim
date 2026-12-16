@@ -89,7 +89,7 @@
       if (o.status === "waiting") {
         const as = el("select", "small");
         as.append(el("option", null, "Assign to…"));
-        for (const [v, t] of [["", "next free picker"], ...state.robots.filter(r => r.role === "picker").map(r => [r.name, r.name])]) {
+        for (const [v, t] of [["", "next free picker"], ...(state ? state.robots : []).filter(r => r.role === "picker").map(r => [r.name, r.name])]) {
           const op = el("option", null, t); op.value = v; as.append(op);
         }
         as.title = "Pick this order now, on its own pallet, with this picker";

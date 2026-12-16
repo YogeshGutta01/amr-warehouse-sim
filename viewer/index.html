@@ -252,25 +252,31 @@ function addConveyor(r, c, wrapperBody = false) {
     roller.rotation.x = Math.PI / 2; roller.position.set(wx(c) + i, 0.19, wz(r)); scene.add(roller);
   }
 }
-let wrapRing = null;
+// wrappers: one frame and spinning ring per run of "=" cells (Step 9: there can be several)
+const wrapRings = [];
 {
-  const cells = [];
-  R.map.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "=") cells.push([r, c]); }));
-  if (cells.length) {
-    const mid = cells[Math.floor(cells.length / 2)];
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x5b6573, metalness: 0.6, roughness: 0.4 });
+  const runs = [];
+  R.map.forEach((row, r) => [...row].forEach((ch, c) => {
+    if (ch !== "=") return;
+    const last = runs[runs.length - 1];
+    if (last && last.r === r && last.c1 === c - 1) last.c1 = c; else runs.push({ r, c0: c, c1: c });
+  }));
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x5b6573, metalness: 0.6, roughness: 0.4 });
+  runs.forEach((run, i) => {
+    const mid = [run.r, (run.c0 + run.c1) / 2], len = run.c1 - run.c0 + 1;
     for (const dz of [-0.55, 0.55]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), frameMat);
       post.position.set(wx(mid[1]), 1.1, wz(mid[0]) + dz); post.castShadow = true; scene.add(post);
     }
-    const top = new THREE.Mesh(new THREE.BoxGeometry(cells.length + 0.2, 0.25, 1.3), frameMat);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(len + 0.2, 0.25, 1.3), frameMat);
     top.position.set(wx(mid[1]), 2.25, wz(mid[0])); top.castShadow = true; scene.add(top);
-    wrapRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 8, 40),
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 8, 40),
       new THREE.MeshStandardMaterial({ color: 0x9fd3ff, emissive: 0x9fd3ff, emissiveIntensity: 0.2 }));
-    wrapRing.rotation.x = Math.PI / 2; wrapRing.position.set(wx(mid[1]), 0.8, wz(mid[0])); scene.add(wrapRing);
-    const sign = textSprite("WRAPPER", 0x9fd3ff, 0.45);
+    ring.rotation.x = Math.PI / 2; ring.position.set(wx(mid[1]), 0.8, wz(mid[0])); scene.add(ring);
+    wrapRings.push(ring);
+    const sign = textSprite(runs.length > 1 ? `WRAPPER ${i + 1}` : "WRAPPER", 0x9fd3ff, 0.45);
     sign.position.set(wx(mid[1]), 2.75, wz(mid[0])); scene.add(sign);
-  }
+  });
 }
 
 // A pallet: wooden base with cartons. type 1 = inbound (one product), 2 = picked
@@ -318,6 +324,23 @@ const stacks = (R.stacks || []).map(([r, c], i) => {
   m.position.set(wx(c), 0, wz(r)); m.castShadow = true; m.visible = false; scene.add(m);
   return m;
 });
+// empty pallets left in storage: a bare wooden pallet with an amber marker above it
+const emptyMat = new THREE.MeshStandardMaterial({ color: 0xf2b632, emissive: 0xf2b632, emissiveIntensity: 0.6 });
+const emptyPool = [];
+function showEmpties(cells) {
+  cells = cells || [];
+  while (emptyPool.length < cells.length) {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.8), wood); base.position.y = 0.05; g.add(base);
+    const mark = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.3, 12), emptyMat);
+    mark.rotation.x = Math.PI; mark.position.y = 0.9; g.add(mark);
+    scene.add(g); emptyPool.push(g);
+  }
+  emptyPool.forEach((g, i) => {
+    g.visible = i < cells.length;
+    if (g.visible) g.position.set(wx(cells[i][1]), 0, wz(cells[i][0]));
+  });
+}
 function showStacks(counts) {
   stacks.forEach((m, i) => {
     const n = counts ? counts[i] || 0 : 0, h = Math.max(0.001, n * 0.12);  // 12 cm per pallet
@@ -447,12 +470,14 @@ function apply(time, dt) {
   if (a.p) for (const [kind, flags] of Object.entries(a.p))
     flags.forEach((type, i) => placePallets[kind] && placePallets[kind][i] && showPallet(placePallets[kind][i], type));
   showStacks(a.e);
-  if (wrapRing) {
-    const busy = a.w >= 0;
-    wrapRing.material.emissiveIntensity = busy ? 1.2 : 0.2;
-    wrapRing.position.y = busy ? 0.25 + 0.6 * Math.abs(Math.sin(a.w * Math.PI * 3)) : 0.8;
-    wrapRing.rotation.z = busy ? time * 4 : 0;
-  }
+  showEmpties(a.el);
+  const progress = Array.isArray(a.w) ? a.w : [a.w];  // older recordings: one number
+  wrapRings.forEach((ring, k) => {
+    const p = progress[k] ?? -1, busy = p >= 0;
+    ring.material.emissiveIntensity = busy ? 1.2 : 0.2;
+    ring.position.y = busy ? 0.25 + 0.6 * Math.abs(Math.sin(p * Math.PI * 3)) : 0.8;
+    ring.rotation.z = busy ? time * 4 : 0;
+  });
   // orders
   const waitingOrders = a.o || [];
   while (orderMarkers.length < waitingOrders.length) {
