@@ -78,6 +78,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { Line2 } from "three/addons/lines/Line2.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 
 const R = window.REPLAY;
 if (!R) { document.getElementById("missing").style.display = "grid"; throw new Error("no replay.js"); }
@@ -236,12 +239,34 @@ for (const b of bots) {
   label.position.y = 1.25; b.g.add(label);
 }
 
-// planned paths: a line on the floor per robot, like coloured tape
-const pathLines = bots.map(b => {
-  const line = new THREE.Line(new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color: b.color, transparent: true, opacity: 0.9 }));
+// Each robot gets two thick lines (widths in metres):
+//  - its planned route ahead, bright, like coloured tape on the floor
+//  - a trail of where it drove in the last few seconds, fainter
+const TRAIL_SECONDS = 6;
+function thickLine(color, width, opacity) {
+  const mat = new LineMaterial({ color, linewidth: width, worldUnits: true,
+    transparent: opacity < 1, opacity, depthWrite: false });
+  const line = new Line2(new LineGeometry(), mat);
+  line.visible = false; line.renderOrder = 1;
   scene.add(line); return line;
-});
+}
+function setLine(line, pts, y) {
+  if (pts.length < 2) { line.visible = false; return; }
+  const flat = [];
+  let lx, lz;
+  for (const [x, z] of pts) {
+    if (lx !== undefined && Math.hypot(x - lx, z - lz) < 0.05) continue;  // skip tiny steps
+    flat.push(x, y, z); lx = x; lz = z;
+  }
+  if (flat.length < 6) { line.visible = false; return; }
+  line.geometry.dispose();
+  line.geometry = new LineGeometry();
+  line.geometry.setPositions(flat);
+  line.computeLineDistances();
+  line.visible = true;
+}
+const pathLines = bots.map(b => thickLine(new THREE.Color(b.color).offsetHSL(0, 0.15, 0.12), 0.16, 0.95));
+const trailLines = bots.map(b => thickLine(new THREE.Color(b.color).multiplyScalar(0.55), 0.1, 1));
 
 // waiting orders: a glowing marker at the rack face
 const orderMat = new THREE.MeshBasicMaterial({ color: 0xb6f542, transparent: true, opacity: 0.8 });
@@ -280,8 +305,11 @@ function apply(time, dt) {
     bot.bar.material.color.set(batt < 30 ? 0xe5534b : 0x4caf50);
     bot.bars.rotation.y = -bot.heading;
     bot.state = state; bot.batt = batt;
-    const pts = [new THREE.Vector3(px, 0.03, pz), ...path.map(([r, c]) => new THREE.Vector3(wx(c), 0.03, wz(r)))];
-    pathLines[n].geometry.setFromPoints(pts.length > 1 ? pts : []);
+    setLine(pathLines[n], [[px, pz], ...path.map(([r, c]) => [wx(c), wz(r)])], 0.04);
+    const trail = [];
+    for (let f = Math.max(0, i - TRAIL_SECONDS * FPS); f <= i; f++) trail.push([wx(F[f].r[n][0]), wz(F[f].r[n][1])]);
+    trail.push([px, pz]);
+    setLine(trailLines[n], trail, 0.03);
   });
   // orders
   while (orderMarkers.length < a.o.length) {
