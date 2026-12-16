@@ -49,6 +49,7 @@ OPS_DEFAULTS = {
     "max_empty_jobs": 3,  # AP bots fetching empty pallets at the same time, at most
     "empties_per_truck": 5,  # new empty pallets each inbound truck also brings, stacked on the drops
     "cases_per_pallet": 40,
+    "charge_below": 20,  # yogi's rule: below this %, a robot finishes its task, then goes to charge
     "opportunity_charge_below": 50,  # an idle robot with nothing to do tops up below this %
 }
 
@@ -383,6 +384,9 @@ class OpsSimulation(Simulation):
         held = self.manual.reserved_robots()  # robots waiting to do a hand-assigned task
         return [r for r in self.robots if r.role == role and self.available(r)
                 and (name is None or r.name == name) and r.name not in held]
+
+    def low_battery(self):
+        return self.cfg["charge_below"]
 
     def place_name(self, cell):
         return self.names.get(tuple(cell), f"({cell[0]}, {cell[1]})") if cell else "–"
@@ -799,9 +803,10 @@ class OpsSimulation(Simulation):
             if (robot.state == "idle" and robot.arrived
                     and robot.battery < self.cfg["opportunity_charge_below"]):
                 self.send_to_charger(robot)
-            super().update_task(robot, dt)
-            robot.label = {"idle": "idle", "to_charger": "to charger",
-                           "charging": "charging"}.get(robot.state, robot.state)
+            low = robot.battery < self.cfg["charge_below"]
+            super().update_task(robot, dt)  # below charge_below: straight to a charger
+            robot.label = {"idle": "idle", "to_charger": f"battery below {self.cfg['charge_below']:g}%: to charger" if low
+                           else "to charger", "charging": "charging"}.get(robot.state, robot.state)
             if robot.state == "idle" and robot.at != robot.home and not robot.arrived:
                 robot.label = "returning to park"
             return

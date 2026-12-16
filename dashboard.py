@@ -190,6 +190,7 @@ class Fleet:
             return {
                 "time": round(sim.time, 1), "running": self.running, "speed": self.speed,
                 "auto": bool(sim.cfg["pick_task_every_s"]), "stats": sim.stats(),
+                "charge_below": sim.cfg["charge_below"],
                 "truck_every": sim.cfg.get("truck_every_s") or 0,
                 "next_truck_in": round(sim.next_truck_at - sim.time) if sim.cfg.get("truck_every_s") else None,
                 "robots": robots, "tasks": [self.task_json(t) for t in tasks],
@@ -415,6 +416,9 @@ class Fleet:
                 self.sim.cfg["truck_every_s"] = every
                 self.sim.next_truck_at = self.sim.time + every
                 self.say(f"Inbound trucks every {every // 60} min" if every else "Inbound trucks off")
+            if "charge_below" in body:  # battery % below which a robot charges after its task
+                self.sim.cfg["charge_below"] = min(90, max(5, float(body["charge_below"])))
+                self.say(f"Robots now go to charge after their task when the battery is below {self.sim.cfg['charge_below']:g}%")
             if body.get("fill_buffer"):
                 n = self.sim.fill_buffer(1.0)
                 self.say(f"Buffer filled: {n} pallets added" if n else "The buffer is already full")

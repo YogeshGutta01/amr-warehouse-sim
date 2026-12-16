@@ -176,6 +176,8 @@
     <option value="240">Truck every 4 min</option><option value="360">Truck every 6 min</option>
   </select>
   <button id="truckBtn" title="A truck with a full load arrives at the inbound docks now">Truck now</button>
+  <label title="A robot whose battery is below this finishes its current task, then goes straight to a charger instead of taking a new one" style="font-size:12px;color:var(--muted)">🔋 Charge below
+    <input type="number" id="chargeIn" min="5" max="90" step="5" style="width:52px"> %</label>
   <label class="switch"><input type="checkbox" id="autoChk" checked> Automatic pick tasks</label>
 </header>
 
@@ -582,6 +584,7 @@ $("tasks").addEventListener("click", async e => {
 $("runBtn").onclick = () => api("/api/settings", { running: !state.running });
 $("speedSel").onchange = e => api("/api/settings", { speed: +e.target.value });
 $("truckSel").onchange = e => api("/api/settings", { truck_every: +e.target.value });
+$("chargeIn").onchange = e => api("/api/settings", { charge_below: +e.target.value });
 $("truckBtn").onclick = () => api("/api/settings", { truck_now: true });
 $("fillBufBtn").onclick = () => api("/api/settings", { fill_buffer: true });
 $("autoChk").onchange = e => api("/api/settings", { auto: e.target.checked });
@@ -657,6 +660,7 @@ function render() {
   $("fDocksB").textContent = s.inbound_waiting ? `${s.inbound_waiting} still on the truck`
     : state.next_truck_in != null ? `next truck in ${Math.max(0, state.next_truck_in)}s` : "pallets at docks";
   if (document.activeElement !== $("truckSel")) $("truckSel").value = String(state.truck_every);
+  if (document.activeElement !== $("chargeIn")) $("chargeIn").value = state.charge_below;
   $("fBuf").textContent = `${full(state.buffer || [])}/${(state.buffer || []).length}`;
   const pal = state.palomat;
   $("fPalStage").hidden = $("fPalArrow").hidden = !(pal && pal.cell);

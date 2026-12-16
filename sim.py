@@ -111,7 +111,11 @@ class Simulation:
 
     # 2. task allocation ---------------------------------------------------
     def available(self, robot):
-        return robot.state == "idle" and robot.battery >= LOW_BATTERY and not robot.paused
+        return robot.state == "idle" and robot.battery >= self.low_battery() and not robot.paused
+
+    def low_battery(self):
+        """Below this %, a robot takes no new work and goes to charge."""
+        return LOW_BATTERY
 
     def route_len(self, a, b):
         path = astar(self.wh, a, b)
@@ -223,7 +227,7 @@ class Simulation:
     # each robot's job, as a small state machine -----------------------------
     def update_task(self, robot, dt):
         if robot.state == "idle":
-            if robot.battery < LOW_BATTERY and self.send_to_charger(robot):
+            if robot.battery < self.low_battery() and self.send_to_charger(robot):
                 pass  # on its way to charge
             elif robot.arrived and robot.at != robot.home:
                 self.send(robot, robot.home)
