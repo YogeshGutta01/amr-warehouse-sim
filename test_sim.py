@@ -358,7 +358,35 @@ def test_shifts():
           f"no job started in its break; now {sim.shifts.json()['clock']} on shift B")
 
 
+def test_fleet_api():
+    """Step 11b: the fleet server API: tasks in, missions and events out."""
+    import dashboard, fleet_api
+    fleet = dashboard.Fleet("layouts/three-roles.json")
+    api = fleet_api.FleetAPI(fleet)
+    code, data = api.route("GET", ["robots"], {}, {})
+    assert code == 200 and len(data["robots"]) == len(fleet.sim.robots)
+    code, task = api.route("POST", ["tasks"], {}, {"type": "pick", "orders": 2})
+    assert code == 200 and task["id"].startswith("P"), task
+    code, bad = api.route("POST", ["tasks"], {}, {"type": "fly"})
+    assert code == 400
+    for _ in range(600):
+        fleet.sim.step(0.1)
+        fleet.events.poll(fleet.sim)
+    code, ev = api.route("GET", ["events"], {"since": "0"}, {})
+    kinds = {e["type"] for e in ev["events"]}
+    assert "mission_sent" in kinds, kinds
+    busy = next(r for r in fleet.sim.robots if r.job)
+    code, m = api.route("GET", ["robots", busy.name, "mission"], {}, {})
+    assert code == 200 and m["steps"] and m["steps"][0]["action"] == "move", m
+    code, t = api.route("GET", ["tasks", task["id"]], {}, {})
+    assert code == 200 and t["status"] != "waiting", t
+    assert api.route("GET", ["robots", "nobody"], {}, {})[0] == 404
+    print(f"fleet API: {len(ev['events'])} events in 60 s ({', '.join(sorted(kinds))}); "
+          f"{busy.name} mission {m['source']} -> {m['dest']} in {len(m['steps'])} steps; task {task['id']} {t['status']}")
+
+
 if __name__ == "__main__":
+    test_fleet_api()
     test_shifts()
     test_no_pallet()
     test_point_map()

@@ -91,6 +91,7 @@ python test_sim.py
 - [Step 8: the palomat (empty pallets for pickers)](lessons/step8.md)
 - [Step 9: LM and action points (the robots' road map)](lessons/step9.md)
 - [Step 10: location numbers, inventory, live tasks and missing pallets](lessons/step10.md)
+- [Step 11: charging rule, shift manager and the fleet server](lessons/step11.md)
 
 ## Roadmap
 
@@ -104,5 +105,6 @@ python test_sim.py
 - [x] Step 8: palomat (empty pallets for pickers)
 - [x] Step 9: LM and action points, robots routed on them
 - [x] Step 10: location numbers, inventory list, live source → destination view, missing-pallet exceptions
-- [ ] Step 11: show a 3D scan of a warehouse
+- [x] Step 11: charging rule, shift manager, fleet server API
+- [ ] Step 12: show a 3D scan of a warehouse
 - [ ] Later: a four-way shuttle system

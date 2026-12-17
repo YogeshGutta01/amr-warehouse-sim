@@ -30,6 +30,7 @@ from layout import Warehouse
 from alerts import Monitor
 import layout_tools
 import pointmap
+import fleet_api
 from ops import ROLES, OpsSimulation
 
 HOST = os.environ.get("HOST", "127.0.0.1")  # HOST=0.0.0.0 opens it to other devices on your Wi-Fi
@@ -116,6 +117,10 @@ class Fleet:
         self.history = KPIHistory(self.sim)
         self.monitor = Monitor(self.sim)
         self.seen = dict(self.sim.count, tasks=0)
+        old = getattr(self, "events", None)  # fleet API events (Step 11b): ids keep counting across restarts
+        self.events = fleet_api.Events()
+        if old:
+            self.events.items, self.events.next_id = old.items, old.next_id
         by_role = {}
         for r in self.sim.robots:
             by_role.setdefault(r.role, []).append(r.name)
@@ -164,6 +169,7 @@ class Fleet:
                         self.history.update()
                         self.monitor.update()
                     self.watch()
+                    self.events.poll(self.sim)
             time.sleep(max(0.0, DT - (time.perf_counter() - start)))
 
     # ---- what the browser reads -------------------------------------------
@@ -452,6 +458,7 @@ class Fleet:
 
 class Handler(SimpleHTTPRequestHandler):
     fleet = None
+    _api = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(STATIC), **kwargs)
@@ -466,6 +473,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
+        if self.path.startswith(fleet_api.PREFIX):  # the fleet server's API (Step 11b)
+            return self.api.handle(self, "GET")
         if self.path == "/api/state":
             return self.send_json(200, self.fleet.state())
         if self.path == "/api/layout":
@@ -508,7 +517,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(200, list(self.fleet.history.points))
         return super().do_GET()  # serve dashboard/index.html
 
+    def do_DELETE(self):
+        if self.path.startswith(fleet_api.PREFIX):
+            return self.api.handle(self, "DELETE")
+        self.send_json(404, {"error": "not found"})
+
+    @property
+    def api(self):
+        if Handler._api is None or Handler._api.fleet is not self.fleet:
+            Handler._api = fleet_api.FleetAPI(self.fleet)
+        return Handler._api
+
     def do_POST(self):
+        if self.path.startswith(fleet_api.PREFIX):
+            return self.api.handle(self, "POST")
         routes = {"/api/tasks": self.fleet.create_task, "/api/cancel": self.fleet.cancel,
                   "/api/command": self.fleet.command, "/api/settings": self.fleet.settings,
                   # layout editor (Step 6)
