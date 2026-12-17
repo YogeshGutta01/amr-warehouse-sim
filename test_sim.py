@@ -330,7 +330,36 @@ def test_no_pallet():
           f"{robot.job.kind} task {sim.robot_task(robot)['from']} -> {sim.robot_task(robot)['to']}")
 
 
+def test_shifts():
+    """Step 11: shift plan, a break where no new work starts and robots charge, a shift report at handover."""
+    from ops import OpsSimulation
+    plan = [{"name": "A", "start": "06:00", "end": "06:20", "break_start": "06:08", "break_min": 4},
+            {"name": "B", "start": "06:20", "end": "06:00", "break_start": "07:00", "break_min": 10}]
+    sim = OpsSimulation(Warehouse("layouts/big.json"), seed=1, shifts=plan)
+    started_on_break = 0
+    jobs = {r.name: r.job for r in sim.robots}
+    while sim.time < 25 * 60:
+        sim.step(0.1)
+        for r in sim.robots:
+            if r.job is not None and r.job is not jobs[r.name] and sim.shifts.on_break() and not r.job.manual:
+                started_on_break += 1
+            jobs[r.name] = r.job
+    assert started_on_break == 0, f"{started_on_break} jobs started during the break"
+    rep = sim.shifts.reports[-1]
+    assert rep.name == "A" and sim.shifts.current.name == "B", (rep.name, sim.shifts.current.name)
+    j = sim.shifts.report_json(rep)
+    assert j["from"] == "06:00" and j["to"] == "06:20" and j["pick_tasks"] > 0, j
+    try:
+        sim.shifts.set_shifts([{"name": "X", "start": "06:00", "end": "06:00"}])
+        raise AssertionError("a zero-length shift was accepted")
+    except ValueError:
+        pass
+    print(f"shifts: shift A 06:00-06:20 did {j['pick_tasks']} pick tasks, {j['stored']} put away; "
+          f"no job started in its break; now {sim.shifts.json()['clock']} on shift B")
+
+
 if __name__ == "__main__":
+    test_shifts()
     test_no_pallet()
     test_point_map()
     test_palomat()

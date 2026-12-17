@@ -294,6 +294,29 @@
 
   <div class="roles full" id="roles"></div>
 
+  <div class="card full" id="shiftCard">
+    <div class="ordHead"><h2>Shift manager</h2>
+      <span class="note" style="color:var(--muted);font-size:12px" id="shNow"></span></div>
+    <div class="hintline">Every robot works every shift. In a break no new work starts: each robot finishes its task, then charges. The break is the fleet's charging window.</div>
+    <div id="shMsg" style="font-size:12px;min-height:18px;margin:4px 0"></div>
+    <div style="display:grid;grid-template-columns:minmax(560px,auto) 1fr;gap:24px;align-items:start;overflow-x:auto">
+      <div>
+        <h2>Shift plan</h2>
+        <table><thead><tr><th>Shift</th><th>Start</th><th>End</th><th>Break at</th><th>Min</th><th></th></tr></thead><tbody id="shPlan"></tbody></table>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="small" id="shAdd">+ Shift</button><button class="small" id="shSave">Save shift plan</button>
+          <span style="flex:1"></span><button class="small" id="shBreak">Call a 15 min break now</button><button class="small" id="shEndBreak" hidden>End break</button></div>
+        <h2 style="margin-top:12px">Handover note for this shift</h2>
+        <textarea id="shNote" rows="3" style="width:100%;box-sizing:border-box" placeholder="e.g. BUF34 checked, pallet found on the floor. Charger 3 slow."></textarea>
+      </div>
+      <div>
+        <h2>KPIs per shift <a href="/api/shifts.csv" style="font-size:11px;margin-left:8px">Download CSV</a></h2>
+        <table><thead><tr><th>Shift</th><th>Time</th><th style="text-align:right">Received</th><th style="text-align:right">Put away</th><th style="text-align:right">Pick tasks</th>
+          <th style="text-align:right">Orders</th><th style="text-align:right">Wrapped</th><th style="text-align:right">Shipped</th><th style="text-align:right">Busy AP / L / H</th>
+          <th style="text-align:right">Charges</th><th style="text-align:right">No pallet</th></tr></thead><tbody id="shKpi"></tbody></table>
+      </div>
+    </div>
+  </div>
+
   <div class="card full" id="tasksCard">
     <div class="ordHead"><h2>Live tasks: from → to</h2>
       <span class="note" style="color:var(--muted);font-size:12px" id="tkCount"></span></div>
@@ -646,7 +669,9 @@ function render() {
   const s = state.stats;
   window.__simTime = state.time;  // orders.js uses it for "due in"
   renderAlerts();
-  $("clock").textContent = `t = ${Math.floor(state.time)}s`;
+  const sh = state.shifts;
+  $("clock").textContent = sh ? `Day ${sh.day} · ${sh.clock} · ${sh.shift || "off shift"}${sh.on_break ? " (break)" : ""}` : `t = ${Math.floor(state.time)}s`;
+  $("clock").title = `simulated time ${Math.floor(state.time)} s`;
   $("runBtn").textContent = state.running ? "Pause" : "Resume";
   $("autoChk").checked = state.auto;
   $("kOrders").textContent = s.orders_picked;
@@ -726,5 +751,6 @@ async function poll() {
 <script src="assign.js"></script>
 <script src="empties.js"></script>
 <script src="inventory.js"></script>
+<script src="shifts.js"></script>
 </body>
 </html>

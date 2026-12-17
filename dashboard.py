@@ -191,6 +191,7 @@ class Fleet:
                 "time": round(sim.time, 1), "running": self.running, "speed": self.speed,
                 "auto": bool(sim.cfg["pick_task_every_s"]), "stats": sim.stats(),
                 "charge_below": sim.cfg["charge_below"],
+                "shifts": sim.shifts.json(),  # Step 11: clock, shift, break, KPIs per shift
                 "truck_every": sim.cfg.get("truck_every_s") or 0,
                 "next_truck_in": round(sim.next_truck_at - sim.time) if sim.cfg.get("truck_every_s") else None,
                 "robots": robots, "tasks": [self.task_json(t) for t in tasks],
@@ -337,6 +338,25 @@ class Fleet:
         points, paths = pointmap.generate(body["map"], names)
         return 200, {"points": points, "paths": paths}
 
+    # ---- shift manager (Step 11) ----
+    def shifts_set(self, body):
+        with self.lock:
+            self.sim.shifts.set_shifts(body["shifts"])
+            self.say("Shift plan changed: " + ", ".join(f"{s['name']} {s['start']}-{s['end']}" for s in self.sim.shifts.shifts))
+        return 200, {"ok": True}
+
+    def shifts_break(self, body):
+        with self.lock:
+            mins = max(0, min(120, int(body.get("minutes", 15))))
+            self.sim.shifts.break_now(mins)
+            self.say(f"Break called for {mins} min: robots finish their task, then charge" if mins else "Break ended by hand")
+        return 200, {"ok": True}
+
+    def shifts_note(self, body):
+        with self.lock:
+            self.sim.shifts.current.note = str(body.get("note", ""))[:500]
+        return 200, {"ok": True}
+
     def pallet_remove(self, body):
         """Take a pallet away by hand, to test what a robot does when it isn't there (Step 10)."""
         with self.lock:
@@ -469,6 +489,15 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             return self.wfile.write(raw)
+        if self.path == "/api/shifts.csv":
+            with self.fleet.lock:
+                raw = self.fleet.sim.shifts.to_csv().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv")
+            self.send_header("Content-Disposition", "attachment; filename=shift-reports.csv")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            return self.wfile.write(raw)
         if self.path == "/api/heatmap":
             with self.fleet.lock:
                 return self.send_json(200, self.fleet.monitor.heatmap())
@@ -499,7 +528,11 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/assign/pick": self.fleet.assign_pick,
                   # exceptions (Step 10)
                   "/api/pallet/remove": self.fleet.pallet_remove,
-                  "/api/flag/clear": self.fleet.flag_clear}
+                  "/api/flag/clear": self.fleet.flag_clear,
+                  # shift manager (Step 11)
+                  "/api/shifts": self.fleet.shifts_set,
+                  "/api/shifts/break": self.fleet.shifts_break,
+                  "/api/shifts/note": self.fleet.shifts_note}
         if self.path not in routes:
             return self.send_json(404, {"error": "not found"})
         try:

@@ -49,7 +49,8 @@ OPS_DEFAULTS = {
     "max_empty_jobs": 3,  # AP bots fetching empty pallets at the same time, at most
     "empties_per_truck": 5,  # new empty pallets each inbound truck also brings, stacked on the drops
     "cases_per_pallet": 40,
-    "charge_below": 20,  # yogi's rule: below this %, a robot finishes its task, then goes to charge
+    "charge_below": 20,
+    "break_charge_to": 90,  # during a shift break, idle robots charge if below this %  # yogi's rule: below this %, a robot finishes its task, then goes to charge
     "opportunity_charge_below": 50,  # an idle robot with nothing to do tops up below this %
 }
 
@@ -215,6 +216,9 @@ class OpsSimulation(Simulation):
         if cfg.get("initial_buffer_fill"):
             self.fill_buffer(cfg["initial_buffer_fill"])
         self.task_by_id = {}
+        # Step 11: shifts and breaks (every robot works every shift)
+        from shifts import ShiftManager
+        self.shifts = ShiftManager(self)
         self.next_order_at = 0.0
 
     def make_robots(self, warehouse, n_robots=None):
@@ -381,6 +385,8 @@ class OpsSimulation(Simulation):
 
     # ---- choosing robots for jobs ------------------------------------------
     def free_robots(self, role, name=None):
+        if self.shifts.on_break():
+            return []  # break: no new work starts; robots finish their task and charge
         held = self.manual.reserved_robots()  # robots waiting to do a hand-assigned task
         return [r for r in self.robots if r.role == role and self.available(r)
                 and (name is None or r.name == name) and r.name not in held]
@@ -803,12 +809,18 @@ class OpsSimulation(Simulation):
             if (robot.state == "idle" and robot.arrived
                     and robot.battery < self.cfg["opportunity_charge_below"]):
                 self.send_to_charger(robot)
+            if (robot.state == "idle" and self.shifts.on_break()
+                    and robot.battery < self.cfg["break_charge_to"]):
+                self.send_to_charger(robot)  # the break is the fleet's charging window
             low = robot.battery < self.cfg["charge_below"]
             super().update_task(robot, dt)  # below charge_below: straight to a charger
+            brk = self.shifts.on_break() and robot.state in ("idle", "to_charger", "charging")
             robot.label = {"idle": "idle", "to_charger": f"battery below {self.cfg['charge_below']:g}%: to charger" if low
                            else "to charger", "charging": "charging"}.get(robot.state, robot.state)
             if robot.state == "idle" and robot.at != robot.home and not robot.arrived:
                 robot.label = "returning to park"
+            if brk:
+                robot.label = "break: " + robot.label
             return
         stop = robot.job.stop
         if robot.state == "job_wait":
@@ -897,6 +909,7 @@ class OpsSimulation(Simulation):
         self.generate()
         self.run_wrapper(dt)
         self.run_palomat(dt)
+        self.shifts.update(dt)
         if self.flagged and self.tick % 10 == 0:  # a pallet is back on a flagged place: clear the flag
             for c in [c for c in self.flagged if self.docks.get(c) or self.buffer.get(c) or c in self.empties]:
                 del self.flagged[c]
