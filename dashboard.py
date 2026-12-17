@@ -18,6 +18,7 @@ the browser never reads the simulation halfway through a step.
 Only Python's standard library is used: no web framework to install.
 """
 import json
+import os
 import threading
 import time
 import webbrowser
@@ -31,7 +32,8 @@ import layout_tools
 import pointmap
 from ops import ROLES, OpsSimulation
 
-HOST, PORT = "127.0.0.1", 8000
+HOST = os.environ.get("HOST", "127.0.0.1")  # HOST=0.0.0.0 opens it to other devices on your Wi-Fi
+PORT = int(os.environ.get("PORT", 8000))
 DT = 0.05  # simulation step, seconds
 STATIC = Path(__file__).parent / "dashboard"
 DEFAULT_LAYOUT = "layouts/big.json"  # 1000 locations (smaller: layouts/two-way.json, layouts/three-roles.json)
