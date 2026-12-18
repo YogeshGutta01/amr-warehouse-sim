@@ -624,7 +624,13 @@ def main(layout_path=DEFAULT_LAYOUT, open_browser=True):
     fleet = Fleet(layout_path)
     Handler.fleet = fleet
     threading.Thread(target=fleet.loop, daemon=True).start()
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    try:
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
+    except OSError:
+        print(f"Port {PORT} is already in use: the fleet server is probably running already.\n"
+              f"Open http://localhost:{PORT} in your browser, or stop the other one first with:\n"
+              f"  kill $(lsof -ti :{PORT})")
+        raise SystemExit(1)
     url = f"http://localhost:{PORT}"
     print(f"Fleet dashboard running at {url}  (press Ctrl+C to stop)")
     if open_browser:
