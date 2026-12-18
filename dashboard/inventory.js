@@ -55,9 +55,19 @@
       const fs = Math.max(6, Math.min(cell * .26, 12));
       ctx.save(); ctx.font = `${fs}px ui-monospace, monospace`; ctx.fillStyle = "#e6edf3";
       ctx.shadowColor = "#000"; ctx.shadowBlur = 3;
+      const rack = (r, c) => layout.map[r] && layout.map[r][c] === "#" && !used.has(r + "," + c);
+      const used = new Set();
       for (const [k, n] of Object.entries(layout.names)) {
-        const [r, c] = k.split(",").map(Number);
-        ctx.fillText(n, (c + .5) * cell, (r + .82) * cell, cell * .98);
+        let [r, c] = k.split(",").map(Number);
+        // a storage location is the aisle cell in front of a rack: write its number on the rack, not on the path
+        const onRack = [[0, -1], [0, 1], [-1, 0], [1, 0]].find(([dr, dc]) => rack(r + dr, c + dc));
+        if (onRack && !"IBWXYZCMEukrDP".includes(layout.map[r][c])) {
+          r += onRack[0]; c += onRack[1]; used.add(r + "," + c);
+          ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(c * cell + 1, (r + .3) * cell, cell - 2, cell * .4);
+          ctx.fillStyle = "#f3e6d0"; ctx.fillText(n, (c + .5) * cell, (r + .5) * cell, cell * .96);
+        } else {
+          ctx.fillStyle = "#e6edf3"; ctx.fillText(n, (c + .5) * cell, (r + .82) * cell, cell * .98);
+        }
       }
       ctx.restore();
     }

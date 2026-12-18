@@ -165,6 +165,7 @@
   <div><h1>Fleet Manager</h1><div class="sub" id="whName">connecting…</div></div>
   <div class="spacer"></div>
   <a class="navlink" href="editor.html">Layout editor ↗</a>
+  <a class="navlink" href="#shiftCard" onclick="document.getElementById('shiftCard').scrollIntoView({behavior:'smooth'});return false">Shift manager ↓</a>
   <span class="clock" id="clock">t = 0s</span>
   <button id="runBtn">Pause</button>
   <select id="speedSel" title="Simulation speed">
@@ -213,6 +214,19 @@
     </div>
   </div>
 
+  <div class="card full" id="issuesCard">
+    <div class="ordHead"><h2>Live issues</h2><span id="isChips" style="display:flex;gap:6px;flex-wrap:wrap"></span></div>
+    <div id="isMsg" style="font-size:12px;min-height:16px;margin:2px 0"></div>
+    <div id="isList"></div>
+    <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Recently resolved and test faults</summary>
+      <div id="isClosed" style="margin-top:6px"></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:12px">
+        <b>Test:</b> <select id="isRobot"></select><select id="isKind"></select><button class="small" id="isInject">Inject fault</button>
+        <span style="flex:1"></span>Random faults <select id="isRate"><option value="0">off</option><option value="0.25">0.25 per robot per hour</option>
+          <option value="0.5">0.5 per robot per hour</option><option value="1">1 per robot per hour</option><option value="3">3 per robot per hour</option></select>
+      </div></details>
+  </div>
+
   <div class="card full alerts">
     <h2>Alerts <span id="alertCount"></span></h2>
     <div id="alertList"></div>
@@ -223,13 +237,18 @@
       <label>Overlay <select id="heatSel">
         <option value="">None</option><option value="visits">Traffic heatmap (time robots spent)</option>
         <option value="waiting">Congestion heatmap (time robots waited)</option>
-        <option value="points">LM &amp; action points, and their paths</option></select></label>
+        <option value="points">LM &amp; action points, and their paths</option>
+        <option value="hotspots">Problem hotspots (last 3 h)</option></select></label>
       <span class="heatKey" id="heatKey" hidden>few <i></i> many seconds</span>
       <label title="Every storage location, dock, buffer spot and STP with its number"><input type="checkbox" id="numChk"> Location numbers</label>
       <label title="Mark where each busy robot takes its pallet"><input type="checkbox" id="routeChk"> Destinations</label>
       <label>Zoom <select id="zoomSel"><option value="1">Fit</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label></div>
     <div id="mapBox" style="overflow:auto;max-height:82vh;position:relative"><canvas id="map"></canvas>
       <div id="mapTip" style="position:absolute;display:none;pointer-events:none;background:#0b1016ee;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;white-space:nowrap;z-index:5"></div></div>
+    <div id="hotBar" hidden style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12px"></div>
+    <div id="replayBar" style="display:flex;gap:10px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)">
+      <span>Replay</span><input type="range" id="replayIn" min="0" max="10800" step="10" value="0" style="flex:1;direction:rtl" title="Drag left to look back up to 3 hours">
+      <span id="replayLbl" style="min-width:110px">live</span><button class="small" id="replayLive" hidden>Back to live</button></div>
     <div class="legend" id="legend"></div>
   </div>
 
@@ -524,7 +543,8 @@ function draw() {
     ctx.arc(focusCell[1] * cell + cell / 2, focusCell[0] * cell + cell / 2, cell * (1.2 + .3 * Math.sin(performance.now() / 150)), 0, 7);
     ctx.stroke();
   }
-  for (const r of state.robots) {
+  const robotsNow = window.replayRobots || state.robots;  // Step 12: the replay slider shows the past
+  for (const r of robotsNow) {
     const pts = [[r.y, r.x], ...r.path];
     if (pts.length > 1) {
       ctx.strokeStyle = r.color; ctx.lineWidth = 2.5; ctx.globalAlpha = .75; ctx.beginPath();
@@ -532,7 +552,7 @@ function draw() {
       ctx.stroke(); ctx.globalAlpha = 1;
     }
   }
-  for (const r of state.robots) {
+  for (const r of robotsNow) {
     const x = r.x * cell + cell / 2, y = r.y * cell + cell / 2;
     ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(x, y, cell * .4, 0, Math.PI * 2); ctx.fill();
     if (r.paused) { ctx.strokeStyle = "#e5534b"; ctx.lineWidth = 3; ctx.stroke(); }
@@ -540,6 +560,7 @@ function draw() {
     ctx.fillStyle = "#fff"; ctx.font = `700 ${cell * .3}px sans-serif`;
     ctx.fillText(r.name.replace("-", ""), x, y - cell * .62);
   }
+  if (window.drawIssues) window.drawIssues(ctx);  // issue callouts and hotspots (issues.js)
 }
 
 // ---------- robots ----------
@@ -652,13 +673,22 @@ function drawPointMap() {
     ctx.fillStyle = p.type === "LM" ? "#5fb4ff" : "#f2b632";
     if (p.type === "LM") { ctx.beginPath(); ctx.arc(x, y, s, 0, 7); ctx.fill(); } else ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
   }
+  if (cell >= 16) {  // each point's number (LM12, AP345) once zoomed in
+    ctx.font = `600 ${Math.max(7, Math.min(11, cell * .24))}px ui-monospace, monospace`;
+    ctx.shadowColor = "#000"; ctx.shadowBlur = 3;
+    for (const p of pts) {
+      const [x, y] = ctr(p.cell);
+      ctx.fillStyle = p.type === "LM" ? "#9fd0ff" : "#ffd27a";
+      ctx.fillText(p.id, x, y - cell * .3, cell * .98);
+    }
+  }
   if (!pts.length) { ctx.fillStyle = "#e6edf3"; ctx.font = "13px sans-serif"; ctx.fillText("This layout has no point map yet: draw one in the Layout editor.", canvas.width / devicePixelRatio / 2, 20); }
   ctx.restore();
 }
 async function pollHeat() {
   const mode = $("heatSel").value;
-  $("heatKey").hidden = !mode || mode === "points";
-  if (!mode || mode === "points") { heat = null; return; }
+  $("heatKey").hidden = !mode || mode === "points" || mode === "hotspots";
+  if (!mode || mode === "points" || mode === "hotspots") { heat = null; return; }
   try { heat = (await (await fetch("/api/heatmap")).json())[mode]; } catch {}
 }
 $("heatSel").onchange = pollHeat;
@@ -752,5 +782,6 @@ async function poll() {
 <script src="empties.js"></script>
 <script src="inventory.js"></script>
 <script src="shifts.js"></script>
+<script src="issues.js"></script>
 </body>
 </html>

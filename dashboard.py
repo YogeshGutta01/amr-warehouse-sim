@@ -31,6 +31,7 @@ from alerts import Monitor
 import layout_tools
 import pointmap
 import fleet_api
+from urllib.parse import parse_qs, urlparse
 from ops import ROLES, OpsSimulation
 
 HOST = os.environ.get("HOST", "127.0.0.1")  # HOST=0.0.0.0 opens it to other devices on your Wi-Fi
@@ -199,7 +200,8 @@ class Fleet:
                 "time": round(sim.time, 1), "running": self.running, "speed": self.speed,
                 "auto": bool(sim.cfg["pick_task_every_s"]), "stats": sim.stats(),
                 "charge_below": sim.cfg["charge_below"],
-                "shifts": sim.shifts.json(),  # Step 11: clock, shift, break, KPIs per shift
+                "shifts": sim.shifts.json(),
+                "issues": sim.issues.json(),  # Step 12: live issues  # Step 11: clock, shift, break, KPIs per shift
                 "truck_every": sim.cfg.get("truck_every_s") or 0,
                 "next_truck_in": round(sim.next_truck_at - sim.time) if sim.cfg.get("truck_every_s") else None,
                 "robots": robots, "tasks": [self.task_json(t) for t in tasks],
@@ -345,6 +347,41 @@ class Fleet:
             names = dict(self.sim.names) if same else None
         points, paths = pointmap.generate(body["map"], names)
         return 200, {"points": points, "paths": paths}
+
+    # ---- live issues (Step 12) ----
+    def issue_inject(self, body):
+        with self.lock:
+            issue = self.sim.issues.inject(body.get("robot"), body.get("kind"))
+            if issue is None:
+                return 409, {"error": "that robot already has a fault, or the fault type is unknown"}
+            self.say(f"⚠ {issue.robot}: {self.sim.issues.json()['types'][issue.kind]['label']} (test fault)")
+        return 200, {"ok": True, "id": issue.id}
+
+    def issue_update(self, body):
+        with self.lock:
+            iss = self.sim.issues
+            issue = iss.get(int(body["id"]))
+            if issue is None:
+                return 404, {"error": "no such issue"}
+            act = body.get("action")
+            if act == "ack" and not issue.ended:
+                issue.status = "acknowledged"
+                issue.notes.append(f"acknowledged at {self.sim.shifts.json()['clock']}")
+            elif act == "resolve":
+                iss.resolve(issue, body.get("note") or f"released by hand at {self.sim.shifts.json()['clock']}")
+                self.say(f"{issue.robot}: issue #{issue.id} resolved")
+            elif act == "owner":
+                issue.owner = str(body.get("owner", ""))[:40]
+            elif act == "note" and body.get("note"):
+                issue.notes.append(str(body["note"])[:200])
+            else:
+                return 400, {"error": "action must be ack, resolve, owner or note"}
+        return 200, {"ok": True}
+
+    def issue_rate(self, body):
+        with self.lock:
+            self.sim.cfg["fault_rate_per_robot_h"] = max(0.0, min(20.0, float(body.get("rate", 0))))
+        return 200, {"ok": True}
 
     # ---- shift manager (Step 11) ----
     def shifts_set(self, body):
@@ -509,6 +546,14 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             return self.wfile.write(raw)
+        if self.path.startswith("/api/hotspots"):
+            hours = float(parse_qs(urlparse(self.path).query).get("hours", ["3"])[0])
+            with self.fleet.lock:
+                return self.send_json(200, self.fleet.sim.issues.hotspots(hours))
+        if self.path.startswith("/api/replay"):
+            ago = float(parse_qs(urlparse(self.path).query).get("ago", ["0"])[0])
+            with self.fleet.lock:
+                return self.send_json(200, self.fleet.sim.issues.replay(ago))
         if self.path == "/api/heatmap":
             with self.fleet.lock:
                 return self.send_json(200, self.fleet.monitor.heatmap())
@@ -556,7 +601,11 @@ class Handler(SimpleHTTPRequestHandler):
                   # shift manager (Step 11)
                   "/api/shifts": self.fleet.shifts_set,
                   "/api/shifts/break": self.fleet.shifts_break,
-                  "/api/shifts/note": self.fleet.shifts_note}
+                  "/api/shifts/note": self.fleet.shifts_note,
+                  # live issues (Step 12)
+                  "/api/issues/inject": self.fleet.issue_inject,
+                  "/api/issues/update": self.fleet.issue_update,
+                  "/api/issues/rate": self.fleet.issue_rate}
         if self.path not in routes:
             return self.send_json(404, {"error": "not found"})
         try:

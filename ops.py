@@ -50,6 +50,7 @@ OPS_DEFAULTS = {
     "empties_per_truck": 5,  # new empty pallets each inbound truck also brings, stacked on the drops
     "cases_per_pallet": 40,
     "charge_below": 20,
+    "fault_rate_per_robot_h": 0,  # random E-stops, Wi-Fi drops and blocked sensors per robot per hour (Step 12)
     "break_charge_to": 90,  # during a shift break, idle robots charge if below this %  # yogi's rule: below this %, a robot finishes its task, then goes to charge
     "opportunity_charge_below": 50,  # an idle robot with nothing to do tops up below this %
 }
@@ -219,6 +220,9 @@ class OpsSimulation(Simulation):
         # Step 11: shifts and breaks (every robot works every shift)
         from shifts import ShiftManager
         self.shifts = ShiftManager(self)
+        # Step 12: live issues (robot faults, owners, hotspots, replay)
+        from issues import Issues
+        self.issues = Issues(self)
         self.next_order_at = 0.0
 
     def make_robots(self, warehouse, n_robots=None):
@@ -900,6 +904,8 @@ class OpsSimulation(Simulation):
                 "index": job.index, "manual": job.manual.id if job.manual else None}
 
     def command(self, robot, action):
+        if action == "resume" and getattr(robot, "fault", None):
+            return f"{robot.name} has an open issue ({robot.fault}): release it in Live issues"
         if action in ("charge", "home") and robot.job:
             return f"{robot.name} is busy ({robot.label}); try again when it is idle"
         return super().command(robot, action)
@@ -910,6 +916,7 @@ class OpsSimulation(Simulation):
         self.run_wrapper(dt)
         self.run_palomat(dt)
         self.shifts.update(dt)
+        self.issues.update(dt)
         if self.flagged and self.tick % 10 == 0:  # a pallet is back on a flagged place: clear the flag
             for c in [c for c in self.flagged if self.docks.get(c) or self.buffer.get(c) or c in self.empties]:
                 del self.flagged[c]

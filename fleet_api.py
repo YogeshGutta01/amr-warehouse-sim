@@ -51,6 +51,7 @@ class Events:
         self.n_ex = 0
         self.shift = None
         self.low = set()
+        self.issues = {}  # issue id -> ended?
 
     def add(self, sim, kind, **data):
         self.items.append({"id": self.next_id, "t": round(sim.time, 1), "clock": sim.shifts.json()["clock"]
@@ -77,6 +78,12 @@ class Events:
             if self.manual.get(t.id) != t.status:
                 self.manual[t.id] = t.status
                 self.add(sim, "task_" + t.status, task=f"M{t.id}", robot=t.ran_on or t.robot, note=t.note)
+        for i in list(sim.issues.active.values()) + [x for x in sim.issues.items[-20:] if x.ended]:
+            if self.issues.get(i.id) != bool(i.ended):
+                if i.id not in self.issues or i.ended:
+                    self.add(sim, "issue_resolved" if i.ended else "issue_opened", issue=i.id, robot=i.robot,
+                             kind=i.kind, place=i.place)
+                self.issues[i.id] = bool(i.ended)
         n = sim.count.get("no_pallet", 0)
         for ex in list(sim.exceptions)[len(sim.exceptions) - min(n - self.n_ex, len(sim.exceptions)):]:
             self.add(sim, "no_pallet", robot=ex["robot"], place=ex["place"], task=ex["task"])
@@ -276,6 +283,9 @@ class FleetAPI:
         if method == "GET" and parts == ["locations"]:
             with lock:
                 return 200, self.locations(query.get("q"), min(2000, int(query.get("limit", 100))))
+        if method == "GET" and parts == ["issues"]:
+            with lock:
+                return 200, sim.issues.json(closed=50)
         if method == "GET" and parts == ["events"]:
             with lock:
                 ev = f.events.since(int(query.get("since", 0)))
