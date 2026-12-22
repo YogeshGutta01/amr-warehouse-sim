@@ -201,7 +201,7 @@ class Fleet:
                 "auto": bool(sim.cfg["pick_task_every_s"]), "stats": sim.stats(),
                 "charge_below": sim.cfg["charge_below"],
                 "shifts": sim.shifts.json(),
-                "issues": sim.issues.json(),  # Step 12: live issues  # Step 11: clock, shift, break, KPIs per shift
+                "issues": sim.issues.json(),  # Step 11b: live issues  # Step 11: clock, shift, break, KPIs per shift
                 "truck_every": sim.cfg.get("truck_every_s") or 0,
                 "next_truck_in": round(sim.next_truck_at - sim.time) if sim.cfg.get("truck_every_s") else None,
                 "robots": robots, "tasks": [self.task_json(t) for t in tasks],
@@ -348,7 +348,7 @@ class Fleet:
         points, paths = pointmap.generate(body["map"], names)
         return 200, {"points": points, "paths": paths}
 
-    # ---- live issues (Step 12) ----
+    # ---- live issues (Step 11b) ----
     def issue_inject(self, body):
         with self.lock:
             issue = self.sim.issues.inject(body.get("robot"), body.get("kind"))
@@ -602,7 +602,7 @@ class Handler(SimpleHTTPRequestHandler):
                   "/api/shifts": self.fleet.shifts_set,
                   "/api/shifts/break": self.fleet.shifts_break,
                   "/api/shifts/note": self.fleet.shifts_note,
-                  # live issues (Step 12)
+                  # live issues (Step 11b)
                   "/api/issues/inject": self.fleet.issue_inject,
                   "/api/issues/update": self.fleet.issue_update,
                   "/api/issues/rate": self.fleet.issue_rate}

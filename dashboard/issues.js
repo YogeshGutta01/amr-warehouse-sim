@@ -1,4 +1,4 @@
-// Live issues (Step 12): robot faults with timers, what to check and who owns them;
+// Live issues (Step 11b): robot faults with timers, what to check and who owns them;
 // callouts on the map, problem hotspots, and a replay slider for the last 3 hours.
 (function () {
   const $ = id => document.getElementById(id);

@@ -76,6 +76,7 @@ python test_sim.py
 | `main.py` | Draws the simulation with pygame |
 | `record.py` | Runs the fleet and saves every robot's position to `viewer/replay.js` |
 | `viewer/index.html` | 3D replay viewer (three.js in the browser) |
+| `viewer/scan.html` | 3D scan viewer: open a point cloud or mesh, align it with the layout, make a floor plan |
 | `test_sim.py` | Runs the fleet headless and checks it behaves |
 | `lessons/` | A beginner lesson and exercises for each step |
 
@@ -92,6 +93,7 @@ python test_sim.py
 - [Step 9: LM and action points (the robots' road map)](lessons/step9.md)
 - [Step 10: location numbers, inventory, live tasks and missing pallets](lessons/step10.md)
 - [Step 11: charging rule, shift manager and the fleet server](lessons/step11.md)
+- [Step 12: a 3D scan of the warehouse](lessons/step12.md)
 
 ## Roadmap
 
@@ -106,5 +108,5 @@ python test_sim.py
 - [x] Step 9: LM and action points, robots routed on them
 - [x] Step 10: location numbers, inventory list, live source → destination view, missing-pallet exceptions
 - [x] Step 11: charging rule, shift manager, fleet server API
-- [ ] Step 12: show a 3D scan of a warehouse
+- [x] Step 12: show a 3D scan of a warehouse, line it up with the layout, make a floor plan from it
 - [ ] Later: a four-way shuttle system

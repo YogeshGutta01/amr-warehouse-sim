@@ -1,4 +1,4 @@
-"""yogi's site, traced from a photo of the real map (Step 12).
+"""yogi's site, traced from a photo of the real map (Step 11b).
 
     python3 make_site.py        -> layouts/site.json
 

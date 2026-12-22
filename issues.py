@@ -1,4 +1,4 @@
-"""Live issues (Step 12): robot faults, who owns them, where they happen, and a replay.
+"""Live issues (Step 11b): robot faults, who owns them, where they happen, and a replay.
 
 A real fleet stops for reasons that have nothing to do with planning: someone presses an
 E-stop, Wi-Fi drops in a corner of the building, a sensor is blocked, a pallet isn't

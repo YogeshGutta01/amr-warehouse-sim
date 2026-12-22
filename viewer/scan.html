@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMR Warehouse Sim, 3D scan</title>
+<meta name="claude:search" content="Look at a 3D scan (point cloud or mesh) of a warehouse, line it up with the simulator's layout and turn it into a floor plan draft.">
+<style>
+  :root { --bg:#0d1117; --panel:rgba(18,24,33,.92); --line:#2a3442; --text:#e6edf3; --muted:#8b98a8; --accent:#3fc1c9; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font:13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow:hidden; }
+  #app { position:fixed; inset:0; }
+  .panel { position:fixed; background:var(--panel); border:1px solid var(--line); border-radius:10px; backdrop-filter:blur(6px); }
+  #side { top:14px; left:14px; bottom:14px; width:300px; padding:12px 14px; overflow:auto; }
+  h1 { font-size:15px; margin:0 0 2px; } h2 { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:16px 0 6px; }
+  .hint { color:var(--muted); font-size:12px; }
+  .row { display:flex; gap:8px; align-items:center; margin:5px 0; flex-wrap:wrap; }
+  .row label { flex:1; } .row output { min-width:54px; text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); }
+  button { background:#1c2530; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:5px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); } button.main { background:var(--accent); color:#071014; border-color:var(--accent); font-weight:600; }
+  button.on { outline:2px solid var(--accent); }
+  input[type=range] { flex:1; accent-color:var(--accent); min-width:90px; }
+  input[type=number] { width:64px; background:#0b1016; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:3px 5px; }
+  select { background:#0b1016; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:3px 5px; }
+  #drop { position:fixed; inset:0; display:none; place-items:center; background:rgba(63,193,201,.12); border:3px dashed var(--accent); font-size:20px; z-index:9; }
+  #views { bottom:14px; left:50%; transform:translateX(-50%); display:flex; gap:6px; padding:6px; }
+  #info { top:14px; right:14px; padding:10px 14px; min-width:220px; }
+  #plan { display:block; width:100%; image-rendering:pixelated; border:1px solid var(--line); border-radius:6px; margin-top:6px; background:#0b1016; }
+  #busy { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); padding:14px 20px; display:none; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="drop">Drop the scan file here</div>
+<div id="busy" class="panel">Loading…</div>
+
+<div id="side" class="panel">
+  <h1>3D scan</h1>
+  <div class="hint">Open a scan of the warehouse, line it up with the simulator's layout, then turn it into a floor plan.</div>
+
+  <h2>Scan</h2>
+  <div class="row"><button class="main" id="openBtn">Open scan file…</button><button id="sampleBtn">Sample scan</button></div>
+  <input type="file" id="file" accept=".ply,.pcd,.xyz,.txt,.csv,.pts,.obj,.glb,.gltf" hidden>
+  <div class="hint">Point clouds: .ply, .pcd, .xyz/.txt/.csv/.pts (x y z [r g b]). Meshes: .obj, .glb/.gltf. You can also drag a file onto the page. Units: metres.</div>
+  <div class="row"><label><input type="checkbox" id="zUp" checked> Z is up (most scanners)</label></div>
+
+  <h2>Show</h2>
+  <div class="row"><label><input type="checkbox" id="showScan" checked> Scan</label><label><input type="checkbox" id="showLayout" checked> Sim layout</label></div>
+  <div class="row"><label>Colour</label><select id="colorBy"><option value="file">From the scan</option><option value="height">By height</option></select></div>
+  <div class="row"><label>Point size</label><input type="range" id="ptSize" min="1" max="8" step="0.5" value="2"><output id="ptSizeO">2</output></div>
+  <div class="row"><label>Hide above</label><input type="range" id="cutTop" min="0.5" max="20" step="0.1" value="20"><output id="cutTopO">all</output></div>
+  <div class="hint">Lower "Hide above" to cut off the roof and look down into the aisles.</div>
+
+  <h2>Line it up with the layout</h2>
+  <div class="row"><button class="main" id="autoBtn">Auto-align</button><button id="turn90" title="Use this if the scan ends up sideways or upside down">Turn 90°</button><button id="resetBtn">Reset</button></div>
+  <div class="row"><label><input type="checkbox" id="fitSize"> Also scale it to the layout size</label></div>
+  <div class="row"><label>Turn (°)</label><input type="number" id="rot" step="0.5" value="0"></div>
+  <div class="row"><label>Move east (m)</label><input type="number" id="dx" step="0.1" value="0"></div>
+  <div class="row"><label>Move south (m)</label><input type="number" id="dz" step="0.1" value="0"></div>
+  <div class="row"><label>Floor height (m)</label><input type="number" id="dy" step="0.05" value="0"></div>
+  <div class="row"><label>Scale</label><input type="number" id="scale" step="0.01" value="1" min="0.01"></div>
+  <div class="row"><button id="saveAlign">Save alignment</button></div>
+
+  <h2>Floor plan from the scan</h2>
+  <div class="hint">Every 1 m cell where the scan has things between knee and head height becomes a rack or wall (#); the rest is open floor (.).</div>
+  <div class="row"><label>Min. points per cell</label><input type="number" id="minPts" value="25" min="1"></div>
+  <div class="row"><button id="planBtn">Make floor plan</button><button id="planDl" disabled>Download as layout</button></div>
+  <canvas id="plan" height="0"></canvas>
+  <div class="hint" id="planInfo"></div>
+</div>
+
+<div id="info" class="panel">
+  <div><b id="scanName">No scan open</b></div>
+  <div class="hint" id="scanStats">Open a file, or try the sample scan.</div>
+  <div class="hint" id="layoutName" style="margin-top:6px"></div>
+</div>
+
+<div id="views" class="panel">
+  <button data-view="3d" class="on">3D</button><button data-view="top">Top</button><button data-view="side">Side</button>
+  <a href="index.html" style="align-self:center;color:var(--accent);margin:0 6px;text-decoration:none">3D replay ↗</a>
+</div>
+
+<script src="replay.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
+import { PCDLoader } from "three/addons/loaders/PCDLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const $ = id => document.getElementById(id);
+const MAP = (window.REPLAY && window.REPLAY.map) || Array.from({ length: 40 }, () => ".".repeat(60));
+const ROWS = MAP.length, COLS = MAP[0].length;
+const wx = c => c - (COLS - 1) / 2, wz = r => r - (ROWS - 1) / 2;   // one cell = 1 m, centred
+$("layoutName").textContent = "Layout: " + ((window.REPLAY && window.REPLAY.name) || "none (run record.py)");
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+$("app").appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0d1117);
+const SIZE = Math.max(ROWS, COLS);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, SIZE * 20);
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x1a1f26, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(SIZE, SIZE * 1.5, SIZE * .6); scene.add(sun);
+addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+// ---------- the simulator's layout, drawn flat on the floor ----------
+const layoutGroup = new THREE.Group(); scene.add(layoutGroup);
+const COLORS = { "#": 0xe07a2e, B: 0x2b8fd6, I: 0x3478f6, D: 0x8a96a8, W: 0x9b7bff, Z: 0x2eaa5a, C: 0xf2b632, P: 0x4caf50,
+                 M: 0x8a5cc8, E: 0x8a96a8, X: 0x5b6573, Y: 0x5b6573, "=": 0x5b6573, u: 0x338ced, k: 0x00a888, r: 0xe76624 };
+(function buildLayout() {
+  const byColor = {};
+  MAP.forEach((row, r) => [...row].forEach((ch, c) => { if (COLORS[ch]) (byColor[COLORS[ch]] ||= []).push([r, c]); }));
+  const geo = new THREE.PlaneGeometry(0.94, 0.94); geo.rotateX(-Math.PI / 2);
+  const m4 = new THREE.Matrix4();
+  for (const [color, cells] of Object.entries(byColor)) {
+    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: +color, transparent: true, opacity: .45, depthWrite: false }), cells.length);
+    cells.forEach(([r, c], i) => mesh.setMatrixAt(i, m4.makeTranslation(wx(c), 0.01, wz(r))));
+    layoutGroup.add(mesh);
+  }
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(COLS, 0.01, ROWS)), new THREE.LineBasicMaterial({ color: 0x3fc1c9 }));
+  edge.position.y = 0.01; layoutGroup.add(edge);
+  const grid = new THREE.GridHelper(SIZE + 10, SIZE + 10, 0x2a3442, 0x1a222c); grid.position.y = -0.002; scene.add(grid);
+})();
+
+// ---------- the scan ----------
+// The scan lives in `holder`: holder's rotation/position/scale is the alignment. Inside it, `inner` turns Z-up into Y-up.
+const holder = new THREE.Group(), inner = new THREE.Group(); holder.add(inner); scene.add(holder);
+let scan = null;         // {object, points: Float32Array (scanner frame, x y z), colors, name, count}
+const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 20);
+renderer.localClippingEnabled = true;
+
+function setBusy(t) { $("busy").textContent = t || ""; $("busy").style.display = t ? "block" : "none"; }
+
+function heightColors(pos) {
+  const n = pos.length / 3, out = new Float32Array(n * 3), up = $("zUp").checked ? 2 : 1;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) { const h = pos[i * 3 + up]; if (h < lo) lo = h; if (h > hi) hi = h; }
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const t = (pos[i * 3 + up] - lo) / Math.max(1e-6, hi - lo);
+    c.setHSL(0.66 - 0.66 * t, 0.75, 0.5); out.set([c.r, c.g, c.b], i * 3);
+  }
+  return out;
+}
+function paint() {
+  if (!scan || !scan.isCloud) return;
+  const g = scan.object.geometry;
+  const want = $("colorBy").value === "height" || !scan.colors ? (scan.hColors ||= heightColors(scan.points)) : scan.colors;
+  g.setAttribute("color", new THREE.BufferAttribute(want, 3));
+}
+
+function showCloud(positions, colors, name) {
+  const MAX = 6_000_000;  // thin out very big scans so the browser stays smooth
+  let n = positions.length / 3, step = Math.ceil(n / MAX);
+  if (step > 1) {
+    const p = new Float32Array(Math.floor(n / step) * 3), c = colors ? new Float32Array(p.length) : null;
+    for (let i = 0, j = 0; j < p.length; i += step, j += 3) { p.set(positions.subarray(i * 3, i * 3 + 3), j); if (c) c.set(colors.subarray(i * 3, i * 3 + 3), j); }
+    positions = p; colors = c; n = p.length / 3;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({ size: +$("ptSize").value, sizeAttenuation: false, vertexColors: true, clippingPlanes: [clip] });
+  setScan({ object: new THREE.Points(g, mat), points: positions, colors, name, count: n, thinned: step, isCloud: true });
+  paint();
+}
+function showMesh(object, name) {
+  const pts = [];
+  object.traverse(o => {
+    if (!o.isMesh) return;
+    o.updateMatrixWorld(true);
+    const p = o.geometry.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i += Math.max(1, Math.floor(p.count / 200000))) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); pts.push(v.x, v.y, v.z); }
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    mats.forEach(m => { m.clippingPlanes = [clip]; m.side = THREE.DoubleSide; });
+  });
+  setScan({ object, points: new Float32Array(pts), colors: null, name, count: pts.length / 3, isCloud: false });
+}
+function setScan(s) {
+  if (scan) { inner.remove(scan.object); scan.object.traverse(o => { o.geometry?.dispose(); }); }
+  scan = s; inner.add(s.object); applyUp();
+  const b = bounds();
+  $("scanName").textContent = s.name;
+  $("scanStats").textContent = `${s.count.toLocaleString()} ${s.isCloud ? "points" : "mesh vertices"}${s.thinned > 1 ? ` (every ${s.thinned}th point shown)` : ""} · ` +
+    `${b.sx.toFixed(1)} × ${b.sz.toFixed(1)} m, ${b.sy.toFixed(1)} m high`;
+  $("cutTop").max = Math.ceil(b.sy + 1); $("cutTop").value = $("cutTop").max; onCut();
+  if (!loadAlign()) autoAlign();
+  view(currentView);
+}
+function applyUp() { inner.rotation.set($("zUp").checked ? -Math.PI / 2 : 0, 0, 0); inner.updateMatrixWorld(true); }
+
+// Scan points in the holder's frame (after Z-up), as [x, y, z] in metres. Sampled for speed.
+function framePoints(max = 120000) {
+  const p = scan.points, n = p.length / 3, step = Math.max(1, Math.floor(n / max)), v = new THREE.Vector3(), out = [];
+  for (let i = 0; i < n; i += step) { v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]).applyMatrix4(inner.matrix); out.push([v.x, v.y, v.z]); }
+  return out;
+}
+function bounds(pts = framePoints(60000)) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const q of pts) for (let k = 0; k < 3; k++) { if (q[k] < lo[k]) lo[k] = q[k]; if (q[k] > hi[k]) hi[k] = q[k]; }
+  return { lo, hi, sx: hi[0] - lo[0], sy: hi[1] - lo[1], sz: hi[2] - lo[2] };
+}
+
+// ---------- alignment ----------
+function applyAlign() {
+  const s = +$("scale").value || 1;
+  holder.rotation.set(0, -THREE.MathUtils.degToRad(+$("rot").value), 0);
+  holder.scale.setScalar(s);
+  holder.position.set(+$("dx").value, +$("dy").value, +$("dz").value);
+}
+for (const id of ["rot", "dx", "dz", "dy", "scale"]) $(id).addEventListener("input", applyAlign);
+function setAlign(a) { for (const k of ["rot", "dx", "dz", "dy", "scale"]) $(k).value = +(+a[k]).toFixed(k === "scale" ? 3 : 2); applyAlign(); }
+
+// Auto-align: the turn that makes the scan's footprint smallest lines the walls and racks up with the grid.
+// Then the floor goes to height 0 and the middle of the scan goes to the middle of the layout.
+function autoAlign() {
+  if (!scan) return;
+  const pts = framePoints(40000), b0 = bounds(pts);
+  const floor = quantile(pts.map(q => q[1]), 0.02);
+  const mid = pts.filter(q => q[1] > floor + 0.3 && q[1] < floor + 2.5);
+  const use = mid.length > 500 ? mid : pts;
+  let best = [Infinity, 0];
+  const area = deg => { const a = THREE.MathUtils.degToRad(deg), cs = Math.cos(a), sn = Math.sin(a);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const q of use) { const x = q[0] * cs - q[2] * sn, z = q[0] * sn + q[2] * cs; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    return [(x1 - x0) * (z1 - z0), x1 - x0, z1 - z0]; };
+  for (let d = -45; d < 45; d += 0.5) { const A = area(d)[0]; if (A < best[0]) best = [A, d]; }
+  for (let d = best[1] - 0.5; d <= best[1] + 0.5; d += 0.05) { const A = area(d)[0]; if (A < best[0]) best = [A, d]; }
+  // holder.rotation.y = -rot turns (x, z) into (x cos − z sin, x sin + z cos): the same turn area() measured
+  let rot = best[1], [, w, h] = area(rot);
+  if ((w > h) !== (COLS > ROWS)) { rot += 90; [w, h] = [h, w]; }   // long side along the layout's long side
+  const scale = $("fitSize").checked ? Math.min(COLS / w, ROWS / h) : 1;
+  const ar = THREE.MathUtils.degToRad(rot), cs = Math.cos(ar), sn = Math.sin(ar);
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const q of use) { const x = q[0] * cs - q[2] * sn, z = q[0] * sn + q[2] * cs; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  setAlign({ rot, dx: -scale * (x0 + x1) / 2, dz: -scale * (z0 + z1) / 2, dy: -scale * floor, scale });
+  void b0;
+}
+function quantile(a, q) { const s = Float32Array.from(a).sort(); return s[Math.floor(q * (s.length - 1))] || 0; }
+$("autoBtn").onclick = autoAlign;
+$("turn90").onclick = () => {  // turn a quarter, then put the scan's middle back on the layout's middle
+  $("rot").value = ((+$("rot").value + 90) % 360).toFixed(2); applyAlign();
+  holder.updateMatrixWorld(true);
+  const c = new THREE.Box3().setFromObject(holder).getCenter(new THREE.Vector3());
+  $("dx").value = (+$("dx").value - c.x).toFixed(2); $("dz").value = (+$("dz").value - c.z).toFixed(2); applyAlign();
+};
+$("resetBtn").onclick = () => setAlign({ rot: 0, dx: 0, dz: 0, dy: 0, scale: 1 });
+const alignKey = () => "scanAlign:" + (scan ? scan.name : "");
+$("saveAlign").onclick = () => {
+  const a = Object.fromEntries(["rot", "dx", "dz", "dy", "scale"].map(k => [k, +$(k).value]));
+  a.zUp = $("zUp").checked; a.file = scan ? scan.name : null;
+  localStorage.setItem(alignKey(), JSON.stringify(a));
+  download(JSON.stringify(a, null, 2), (scan ? scan.name.replace(/\.\w+$/, "") : "scan") + "-alignment.json", "application/json");
+};
+function loadAlign() {
+  try { const a = JSON.parse(localStorage.getItem(alignKey())); if (!a) return false; setAlign(a); return true; } catch { return false; }
+}
+$("zUp").onchange = () => { if (!scan) return; scan.hColors = null; applyUp(); paint(); autoAlign(); };
+
+// ---------- show controls ----------
+$("showScan").onchange = () => holder.visible = $("showScan").checked;
+$("showLayout").onchange = () => layoutGroup.visible = $("showLayout").checked;
+$("colorBy").onchange = paint;
+$("ptSize").oninput = () => { $("ptSizeO").textContent = $("ptSize").value; if (scan?.isCloud) scan.object.material.size = +$("ptSize").value; };
+function onCut() { const v = +$("cutTop").value, all = v >= +$("cutTop").max; clip.constant = all ? 1e6 : v; $("cutTopO").textContent = all ? "all" : v.toFixed(1) + " m"; }
+$("cutTop").oninput = onCut;
+
+// ---------- opening files ----------
+const ext = n => n.toLowerCase().split(".").pop();
+async function openFile(f) {
+  setBusy(`Loading ${f.name} (${(f.size / 1e6).toFixed(1)} MB)…`);
+  await new Promise(r => setTimeout(r, 30));
+  try {
+    const e = ext(f.name);
+    if (e === "ply") {
+      const g = new PLYLoader().parse(await f.arrayBuffer());
+      if (g.index && g.index.count) { g.computeVertexNormals(); showMesh(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: !!g.attributes.color, color: g.attributes.color ? 0xffffff : 0xb8c4d0 })), f.name); }
+      else showCloud(g.attributes.position.array, g.attributes.color ? g.attributes.color.array : null, f.name);
+    } else if (e === "pcd") {
+      const pts = new PCDLoader().parse(await f.arrayBuffer());
+      const g = pts.geometry; showCloud(g.attributes.position.array, g.attributes.color ? g.attributes.color.array : null, f.name);
+    } else if (["xyz", "txt", "csv", "pts"].includes(e)) {
+      const { p, c } = parseText(await f.text()); showCloud(p, c, f.name);
+    } else if (e === "obj") {
+      showMesh(new OBJLoader().parse(await f.text()), f.name);
+    } else if (e === "glb" || e === "gltf") {
+      const gl = await new GLTFLoader().parseAsync(e === "glb" ? await f.arrayBuffer() : await f.text(), "");
+      showMesh(gl.scene, f.name);
+    } else throw new Error("I can't read ." + e + " files. Export the scan as .ply, .pcd, .xyz, .obj or .glb.");
+  } catch (err) { alert("Could not open the scan: " + err.message); console.error(err); }
+  setBusy();
+}
+function parseText(t) {
+  const lines = t.split(/\r?\n/), p = [], c = []; let hasC = false, maxC = 1;
+  for (const ln of lines) {
+    const v = ln.trim().split(/[\s,;]+/).map(Number);
+    if (v.length < 3 || v.slice(0, 3).some(isNaN)) continue;
+    p.push(v[0], v[1], v[2]);
+    if (v.length >= 6) { const rgb = v.length >= 7 ? v.slice(4, 7) : v.slice(3, 6); c.push(...rgb); hasC = true; maxC = Math.max(maxC, ...rgb); }
+  }
+  const cc = hasC && c.length === p.length ? Float32Array.from(c, x => x / (maxC > 1 ? 255 : 1)) : null;
+  return { p: new Float32Array(p), c: cc };
+}
+$("openBtn").onclick = () => $("file").click();
+$("file").onchange = () => $("file").files[0] && openFile($("file").files[0]);
+addEventListener("dragover", e => { e.preventDefault(); $("drop").style.display = "grid"; });
+addEventListener("dragleave", e => { if (e.target === $("drop")) $("drop").style.display = "none"; });
+addEventListener("drop", e => { e.preventDefault(); $("drop").style.display = "none"; const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+
+// ---------- a made-up sample scan of this layout ----------
+// It looks like what a laser scanner gives you: walls, floor, roof beams, rack uprights, beams and
+// pallets, with a little noise, in the scanner's own frame (Z up, turned and shifted), so you can try Auto-align.
+function sampleScan() {
+  const P = [], C = [];
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, noise = () => (rnd() - .5) * 0.03;
+  const turn = THREE.MathUtils.degToRad(8), cs = Math.cos(turn), sn = Math.sin(turn), ox = 14.3, oy = -6.1, oz = 0.42;
+  const put = (x, y, h, r, g, b) => {        // x east, y south, h up (layout metres) -> scanner frame
+    const X = x + noise(), Y = -(y + noise()), Z = h + noise();
+    P.push(X * cs - Y * sn + ox, X * sn + Y * cs + oy, Z + oz);
+    const k = 0.85 + rnd() * 0.3; C.push(Math.min(1, r * k), Math.min(1, g * k), Math.min(1, b * k));
+  };
+  const box = (x0, x1, y0, y1, h0, h1, density, col) => {   // points on the surface of a box
+    const faces = [[x1 - x0, y1 - y0], [x1 - x0, y1 - y0], [x1 - x0, h1 - h0], [x1 - x0, h1 - h0], [y1 - y0, h1 - h0], [y1 - y0, h1 - h0]];
+    faces.forEach(([a, b], f) => {
+      const n = Math.round(a * b * density + rnd());
+      for (let i = 0; i < n; i++) {
+        const u = rnd(), v = rnd();
+        if (f === 0) put(x0 + u * (x1 - x0), y0 + v * (y1 - y0), h1, ...col);
+        else if (f === 1) { if (h0 > 0.05) put(x0 + u * (x1 - x0), y0 + v * (y1 - y0), h0, ...col); }
+        else if (f === 2) put(x0 + u * (x1 - x0), y0, h0 + v * (h1 - h0), ...col);
+        else if (f === 3) put(x0 + u * (x1 - x0), y1, h0 + v * (h1 - h0), ...col);
+        else if (f === 4) put(x0, y0 + u * (y1 - y0), h0 + v * (h1 - h0), ...col);
+        else put(x1, y0 + u * (y1 - y0), h0 + v * (h1 - h0), ...col);
+      }
+    });
+  };
+  const W = COLS, H = ROWS, ROOF = 6.5;
+  const X = c => c - (COLS - 1) / 2, Y = r => r - (ROWS - 1) / 2;
+  const x0 = X(0) - .5 - 1, x1 = X(COLS - 1) + .5 + 1, y0 = Y(0) - .5 - 1, y1 = Y(ROWS - 1) + .5 + 1;
+  for (let i = 0; i < (x1 - x0) * (y1 - y0) * 8; i++) { const g = .2 + rnd() * .05; put(x0 + rnd() * (x1 - x0), y0 + rnd() * (y1 - y0), 0, g, g, g * 1.05); }
+  const wall = [.62, .64, .66];
+  for (let i = 0; i < (x1 - x0) * ROOF * 10; i++) { put(x0 + rnd() * (x1 - x0), y0, rnd() * ROOF, ...wall); put(x0 + rnd() * (x1 - x0), y1, rnd() * ROOF, ...wall); }
+  for (let i = 0; i < (y1 - y0) * ROOF * 10; i++) {
+    const y = y0 + rnd() * (y1 - y0), h = rnd() * ROOF, r = Math.round(y + (ROWS - 1) / 2);
+    if (!(MAP[r] && MAP[r][0] === "D" && h < 4)) put(x0, y, h, ...wall);     // dock doors are open
+    put(x1, y0 + rnd() * (y1 - y0), rnd() * ROOF, ...wall);
+  }
+  for (let y = y0 + 3; y < y1; y += 6) box(x0, x1, y - .15, y + .15, ROOF - .5, ROOF - .1, 3, [.5, .52, .55]);  // roof beams
+  MAP.forEach((row, r) => [...row].forEach((ch, c) => {
+    const x = X(c), y = Y(r);
+    if (ch === "#" || ch === "B") {
+      for (const [dx, dy] of [[-.45, -.45], [.45, -.45], [-.45, .45], [.45, .45]]) box(x + dx - .04, x + dx + .04, y + dy - .04, y + dy + .04, 0, 2.4, 350, [.2, .42, .72]);
+      for (const h of [0.15, 0.9, 1.65]) {
+        box(x - .48, x + .48, y - .48, y - .42, h - .06, h, 250, [.88, .48, .18]);
+        box(x - .48, x + .48, y + .42, y + .48, h - .06, h, 250, [.88, .48, .18]);
+        if (rnd() < .7) box(x - .4, x + .4, y - .4, y + .4, h + .02, h + .02 + .5 + rnd() * .15, 120, [.77, .6, .42]);
+      }
+    } else if (ch === "=") box(x - .5, x + .5, y - .6, y + .6, 0, 2.3, 120, [.36, .4, .45]);
+    else if ("XY".includes(ch)) box(x - .5, x + .5, y - .45, y + .45, 0, .2, 160, [.36, .4, .45]);
+    else if (ch === "C") box(x - .2, x + .2, y - .5, y - .35, 0, 1.2, 400, [.95, .75, .2]);
+  }));
+  const p = new Float32Array(P), c = new Float32Array(C);
+  showCloud(p, c, "sample-scan.ply");
+  return { p, c };
+}
+$("sampleBtn").onclick = () => { setBusy("Making a sample scan…"); setTimeout(() => { sampleScan(); setBusy(); }, 30); };
+
+// ---------- floor plan from the scan ----------
+let planMap = null;
+$("planBtn").onclick = () => {
+  if (!scan) return alert("Open a scan first.");
+  holder.updateMatrixWorld(true);
+  const m = new THREE.Matrix4().multiplyMatrices(holder.matrixWorld, inner.matrix), v = new THREE.Vector3();
+  const p = scan.points, n = p.length / 3, step = Math.max(1, Math.floor(n / 3_000_000));
+  // cells cover the layout plus whatever of the scan sticks out of it
+  let gx0 = 0, gx1 = COLS - 1, gz0 = 0, gz1 = ROWS - 1; const hits = new Map();
+  for (let i = 0; i < n; i += step) {
+    v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]).applyMatrix4(m);
+    if (v.y < 0.35 || v.y > 2.0) continue;          // knee to head height: racks, walls, machines
+    const c = Math.round(v.x + (COLS - 1) / 2), r = Math.round(v.z + (ROWS - 1) / 2);
+    if (c < -20 || r < -20 || c > COLS + 20 || r > ROWS + 20) continue;
+    gx0 = Math.min(gx0, c); gx1 = Math.max(gx1, c); gz0 = Math.min(gz0, r); gz1 = Math.max(gz1, r);
+    const k = r * 10000 + c; hits.set(k, (hits.get(k) || 0) + step);
+  }
+  const min = +$("minPts").value || 1, w = gx1 - gx0 + 1, h = gz1 - gz0 + 1;
+  planMap = [];
+  for (let r = gz0; r <= gz1; r++) { let s = ""; for (let c = gx0; c <= gx1; c++) s += (hits.get(r * 10000 + c) || 0) >= min ? "#" : "."; planMap.push(s); }
+  const cv = $("plan"), px = Math.max(1, Math.floor(270 / w)); cv.width = w * px; cv.height = h * px;
+  const x = cv.getContext("2d"); x.fillStyle = "#0b1016"; x.fillRect(0, 0, cv.width, cv.height);
+  let blocked = 0, agree = 0, racks = 0;
+  planMap.forEach((row, r) => [...row].forEach((ch, c) => {
+    const L = MAP[r + gz0] && MAP[r + gz0][c + gx0];
+    if (L === "#") racks++;
+    if (ch === "#") { blocked++; if (L === "#") agree++; x.fillStyle = L === "#" ? "#e07a2e" : "#c8d1dc"; x.fillRect(c * px, r * px, px, px); }
+    else if (L === "#") { x.fillStyle = "#5b2a2a"; x.fillRect(c * px, r * px, px, px); }
+  }));
+  $("planInfo").innerHTML = `${w} × ${h} cells, ${blocked} blocked. <span style="color:#e07a2e">■</span> scan and layout agree on ${agree} of ${racks} rack cells; ` +
+    `<span style="color:#c8d1dc">■</span> blocked in the scan only; <span style="color:#a55">■</span> rack in the layout but empty in the scan.`;
+  $("planDl").disabled = false;
+};
+$("planDl").onclick = () => {
+  if (!planMap) return;
+  const name = scan.name.replace(/\.\w+$/, "");
+  const out = { name: "From scan: " + name, legend: "# rack or wall, . open floor. Add docks, stations and lanes in the Layout editor.", map: planMap };
+  download(JSON.stringify(out, null, 1).replace(/\n\s+"/g, "\n  \""), `from-scan-${name}.json`, "application/json");
+};
+function download(text, name, type) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- cameras ----------
+let currentView = "3d";
+function view(v) {
+  currentView = v;
+  document.querySelectorAll("#views button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
+  const d = SIZE * 0.8;
+  if (v === "top") camera.position.set(0, d * 1.75, 0.001);
+  else if (v === "side") camera.position.set(-d * 1.0, d * 0.18, 0);
+  else camera.position.set(-d * 0.55, d * 0.6, d * 0.75);
+  const off = -SIZE * 0.14;  // the side panel covers the left of the screen
+  camera.position.x += off; controls.target.set(off, 0, 0); controls.update();
+}
+document.querySelectorAll("#views button").forEach(b => b.onclick = () => view(b.dataset.view));
+view("3d");
+
+(function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+window.scanApp = { openFile, sampleScan, autoAlign, get scan() { return scan; }, holder, setAlign };
+</script>
+</body>
+</html>

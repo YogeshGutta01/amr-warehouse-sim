@@ -543,7 +543,7 @@ function draw() {
     ctx.arc(focusCell[1] * cell + cell / 2, focusCell[0] * cell + cell / 2, cell * (1.2 + .3 * Math.sin(performance.now() / 150)), 0, 7);
     ctx.stroke();
   }
-  const robotsNow = window.replayRobots || state.robots;  // Step 12: the replay slider shows the past
+  const robotsNow = window.replayRobots || state.robots;  // Step 11b: the replay slider shows the past
   for (const r of robotsNow) {
     const pts = [[r.y, r.x], ...r.path];
     if (pts.length > 1) {

@@ -50,7 +50,7 @@ OPS_DEFAULTS = {
     "empties_per_truck": 5,  # new empty pallets each inbound truck also brings, stacked on the drops
     "cases_per_pallet": 40,
     "charge_below": 20,
-    "fault_rate_per_robot_h": 0,  # random E-stops, Wi-Fi drops and blocked sensors per robot per hour (Step 12)
+    "fault_rate_per_robot_h": 0,  # random E-stops, Wi-Fi drops and blocked sensors per robot per hour (Step 11b)
     "break_charge_to": 90,  # during a shift break, idle robots charge if below this %  # yogi's rule: below this %, a robot finishes its task, then goes to charge
     "opportunity_charge_below": 50,  # an idle robot with nothing to do tops up below this %
 }
@@ -220,7 +220,7 @@ class OpsSimulation(Simulation):
         # Step 11: shifts and breaks (every robot works every shift)
         from shifts import ShiftManager
         self.shifts = ShiftManager(self)
-        # Step 12: live issues (robot faults, owners, hotspots, replay)
+        # Step 11b: live issues (robot faults, owners, hotspots, replay)
         from issues import Issues
         self.issues = Issues(self)
         self.next_order_at = 0.0
